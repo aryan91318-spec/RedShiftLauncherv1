@@ -1,5 +1,5 @@
 
-name: RED NOVA APK Build
+name: RED NOVA APK Builder
 
 on:
   workflow_dispatch:
@@ -26,17 +26,33 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Find Gradle Wrapper
+        id: gradle
+        run: |
+          WRAPPER=$(find . -maxdepth 5 -type f -name gradlew | head -n 1)
+
+          if [ -z "$WRAPPER" ]; then
+            echo "ERROR: gradlew not found!"
+            echo "Repository files:"
+            ls -la
+            exit 1
+          fi
+
+          echo "Found: $WRAPPER"
+          echo "wrapper=$WRAPPER" >> $GITHUB_OUTPUT
 
       - name: Build APK
         run: |
-          chmod +x gradlew
-          ./gradlew :app_pojavlauncher:assembleDebug --stacktrace
+          WRAPPER="${{ steps.gradle.outputs.wrapper }}"
+          chmod +x "$WRAPPER"
+          cd "$(dirname "$WRAPPER")"
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RED-NOVA-APK
-          path: app_pojavlauncher/build/outputs/apk/debug/*.apk
+          path: |
+            **/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
