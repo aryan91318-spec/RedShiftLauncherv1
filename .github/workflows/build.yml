@@ -2,53 +2,60 @@
 name: RED NOVA APK Builder
 
 on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+workflow_dispatch:
+push:
+branches:
+- main
 
 permissions:
-  contents: read
+contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-22.04
+build:
+runs-on: ubuntu-22.04
 
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+steps:
+  - name: Checkout Repository
+    uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
+  - name: Setup Java 21
+    uses: actions/setup-java@v4
+    with:
+      distribution: temurin
+      java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-android-sdk-licenses: true
+  - name: Setup Android SDK
+    uses: android-actions/setup-android@v3
 
-      - name: Accept Android Licenses
-        run: |
-          set +o pipefail
-          yes | sdkmanager --licenses
-          set -o pipefail
+  - name: Accept Android Licenses
+    run: |
+      yes | sdkmanager --licenses || true
 
-      - name: Download Amethyst Source
-        run: |
-          git clone --depth 1 --branch v3_openjdk --recurse-submodules https://github.com/AngelAuraMC/Amethyst-Android.git launcher
+  - name: Install Android SDK Packages
+    run: |
+      sdkmanager --install \
+        "platform-tools" \
+        "platforms;android-35" \
+        "build-tools;35.0.0"
 
-      - name: Build RED NOVA APK
-        working-directory: launcher
-        run: |
-          chmod +x gradlew
-          ./gradlew :app_pojavlauncher:assembleDebug --stacktrace
+  - name: Download Amethyst Source
+    run: |
+      git clone --depth 1 --branch v3_openjdk --recurse-submodules \
+        https://github.com/AngelAuraMC/Amethyst-Android.git launcher
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: RED-NOVA-APK
-          path: launcher/**/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+  - name: Grant Gradle Permission
+    working-directory: launcher
+    run: chmod +x gradlew
+
+  - name: Build RED NOVA APK
+    working-directory: launcher
+    run: |
+      ./gradlew :app_pojavlauncher:assembleDebug --stacktrace
+
+  - name: Upload RED NOVA APK
+    uses: actions/upload-artifact@v4
+    with:
+      name: RED-NOVA-APK
+      path: launcher/**/build/outputs/apk/debug/*.apk
+      if-no-files-found: error
+      retention-days: 14
