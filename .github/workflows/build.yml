@@ -1,11 +1,10 @@
 
-name: RED NOVA APK Builder
+name: RED NOVA APK Build
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
@@ -17,42 +16,34 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
-      - name: Setup Java
+      - name: Install Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Find Gradle Wrapper
-        id: gradle
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Download Android Launcher Source
         run: |
-          WRAPPER=$(find . -maxdepth 5 -type f -name gradlew | head -n 1)
+          git clone --depth 1 --branch v3_openjdk --recurse-submodules https://github.com/AngelAuraMC/Amethyst-Android.git launcher
 
-          if [ -z "$WRAPPER" ]; then
-            echo "ERROR: gradlew not found!"
-            echo "Repository files:"
-            ls -la
-            exit 1
-          fi
-
-          echo "Found: $WRAPPER"
-          echo "wrapper=$WRAPPER" >> $GITHUB_OUTPUT
+      - name: Check Gradle Wrapper
+        run: |
+          ls -la launcher
+          test -f launcher/gradlew
 
       - name: Build APK
+        working-directory: launcher
         run: |
-          WRAPPER="${{ steps.gradle.outputs.wrapper }}"
-          chmod +x "$WRAPPER"
-          cd "$(dirname "$WRAPPER")"
-          ./gradlew assembleDebug --stacktrace
+          chmod +x gradlew
+          ./gradlew :app_pojavlauncher:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RED-NOVA-APK
-          path: |
-            **/build/outputs/apk/debug/*.apk
+          path: launcher/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
