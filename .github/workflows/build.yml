@@ -1,97 +1,42 @@
-name: Build RedShift Launcher
+
+name: RED NOVA APK Build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
-      - name: Get RedShift files
+      - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          path: mine
-
-      - name: Get MojoLauncher engine
-        uses: actions/checkout@v4
-        with:
-          repository: MojoLauncher/MojoLauncher
-          path: mojo
           submodules: recursive
 
-      - name: Set up Java
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Add RedShift branding
-        run: |
-          mkdir -p mojo/app_mojo/src/main/res/drawable-nodpi
-          cp mine/my_bg.jpg mojo/app_mojo/src/main/res/drawable-nodpi/my_bg.jpg
-          cp mine/my_logo.png mojo/app_mojo/src/main/res/drawable-nodpi/my_logo.png
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-          python3 - <<'PY'
-          import pathlib, re, sys
-
-          files = list(pathlib.Path("mojo/app_mojo/src/main/java").rglob("LauncherActivity.java"))
-
-          if not files:
-              sys.exit("LauncherActivity.java not found")
-
-          code = """
-                  android.widget.ImageView myBg = new android.widget.ImageView(this);
-                  myBg.setImageResource(getResources().getIdentifier("my_bg", "drawable", getPackageName()));
-                  myBg.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-                  myBg.setAlpha(0.18f);
-                  addContentView(myBg, new android.view.ViewGroup.LayoutParams(-1, -1));
-          """
-
-          path = files[0]
-          text = path.read_text()
-
-          new, count = re.subn(
-              r"setContentView\\([^;]*\\);",
-              lambda m: m.group(0) + code,
-              text,
-              count=1
-          )
-
-          if count == 0:
-              sys.exit("setContentView not found")
-
-          path.write_text(new)
-
-          manifest = pathlib.Path("mojo/app_mojo/src/main/AndroidManifest.xml")
-          text = manifest.read_text()
-
-          new, count = re.subn(
-              r'android:(icon|roundIcon)="[^"]*"',
-              r'android:\\1="@drawable/my_logo"',
-              text
-          )
-
-          if count == 0:
-              sys.exit("App icon setting not found")
-
-          manifest.write_text(new)
-          print("RedShift branding added")
-          PY
-
-      - name: Build RedShift APK
-        working-directory: mojo
+      - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew :app_mojo:assembleDebug --stacktrace
+          ./gradlew :app_pojavlauncher:assembleDebug --stacktrace
 
-      - name: Rename APK
-        run: |
-          mkdir -p release
-          cp mojo/app_mojo/build/outputs/apk/debug/*.apk release/RedShift-Launcher.apk
-
-      - name: Upload RedShift APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: RedShift-Launcher-APK
-          path: release/RedShift-Launcher.apk
+          name: RED-NOVA-APK
+          path: app_pojavlauncher/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
