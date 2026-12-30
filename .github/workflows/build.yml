@@ -1575,6 +1575,79 @@ jobs:
               "        super.onDestroy();\n        if(mMusic != null) {\n            mMusic.release();\n            mMusic = null;\n        }\n")
           PY
 
+      - name: Red Outline Controls Home Logo And Light
+        working-directory: launcher
+        run: |
+          cat > fx.py <<'PY'
+          import pathlib, re
+          main = pathlib.Path("app_mojo/src/main")
+          res = main / "res"
+          def sub(f, old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          # Red line around every on-screen game button
+          f = main / "java/git/artdeell/mojo/input/buttons/ControlInterface.java"
+          t, n = re.subn(r"gd\.setStroke\(.*?getProperties\(\)\.strokeColor\);",
+              "gd.setStroke((int) Tools.dpToPx(Math.max(2f, getProperties().strokeWidth) "
+              "* (getControlLayoutParent().getLayoutScale()/100f)), 0xFFFF2436);", f.read_text(encoding="utf-8"))
+          if n != 1:
+              raise SystemExit("Control outline code not found")
+          f.write_text(t, encoding="utf-8")
+
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          (res / "drawable/rs_light.xml").write_text(
+              '<shape %s><gradient android:type="radial" android:gradientRadius="260dp" '
+              'android:startColor="#66FF1E32" android:endColor="#00FF1E32"/></shape>' % A, encoding="utf-8")
+          sub(res / "drawable/rs_card.xml", "#1A0E11", "#CC1A0E11")
+
+          view = ('<ImageView android:id="@+id/rs_light" android:layout_width="0dp" android:layout_height="0dp" '
+                  'android:background="@drawable/rs_light" android:src="@drawable/rs_skull" android:imageAlpha="56" '
+                  'android:padding="24dp" android:scaleType="fitCenter" android:contentDescription="@null" '
+                  'app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" '
+                  'app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"/>\n    ')
+          for f in res.glob("layout*/fragment_launcher.xml"):
+              t = f.read_text(encoding="utf-8")
+              root = t.index("<androidx.constraintlayout.widget.ConstraintLayout")
+              child = t.index("<", root + 1)
+              f.write_text(t[:child] + view + t[child:], encoding="utf-8")
+
+          # Slow breathing light
+          sub(main / "java/git/artdeell/mojo/fragments/MainMenuFragment.java",
+              "View header = view.findViewById(R.id.rs_header);",
+              """android.view.animation.AlphaAnimation breathe = new android.view.animation.AlphaAnimation(0.55f, 1f);
+                  breathe.setDuration(2200);
+                  breathe.setRepeatMode(android.view.animation.Animation.REVERSE);
+                  breathe.setRepeatCount(android.view.animation.Animation.INFINITE);
+                  view.findViewById(R.id.rs_light).startAnimation(breathe);
+                  View header = view.findViewById(R.id.rs_header);""")
+          PY
+          python3 fx.py && rm fx.py
+
+      - name: Red Light On Game Controls
+        working-directory: launcher
+        run: |
+          cat > glow.py <<'PY'
+          import pathlib
+          d = pathlib.Path("app_mojo/src/main/java/git/artdeell/mojo/input/buttons")
+          def sub(f, old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          sub(d / "ControlInterface.java", "drawable = gd;",
+              """GradientDrawable halo = new GradientDrawable();
+                      halo.setColor(0);
+                      halo.setStroke((int) Tools.dpToPx(7 * (getControlLayoutParent().getLayoutScale()/100f)), 0x66FF2436);
+                      halo.setCornerRadius(computeCornerRadius(getProperties().cornerRadius));
+                      drawable = new android.graphics.drawable.LayerDrawable(new Drawable[]{gd, halo});""")
+          sub(d / "ControlJoystick.java", "setBorderColor(getProperties().strokeColor);", "setBorderColor(0xFFFF2436);")
+          PY
+          python3 glow.py && rm glow.py
+
       - name: Set Discord Invite
         working-directory: launcher
         run: |
