@@ -1741,6 +1741,99 @@ jobs:
           print("Renderer labels and checks added")
           PY
 
+      - name: Fix Name Skin And FPS
+        working-directory: launcher
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          main = pathlib.Path("app_mojo/src/main")
+          java = main / "java/git/artdeell/mojo"
+          def sub(f, old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          # 1. Name: MJLauncher -> Red Skulls Launcher, in every language
+          for f in main.glob("res/values*/strings.xml"):
+              t = f.read_text(encoding="utf-8")
+              t = t.replace("MJLauncher", "Red Skulls Launcher").replace("MJLuancher", "Red Skulls Launcher")
+              t = re.sub(r'(<string name="app_short_name"[^>]*>)[^<]*(</string>)', r'\g<1>Red Skulls Launcher\g<2>', t)
+              f.write_text(t, encoding="utf-8")
+
+          # 2. Skin in vanilla worlds: resource pack (mod loaders keep CustomSkinLoader too)
+          f = main / "java/net/redskulls/SkinFragment.java"
+          sub(f, """        setEnabled(game, false);
+                  delete(new File(game, "resourcepacks/" + PACK));
+          """, "")
+          sub(f, 'status.setText("Skin saved. Install CustomSkinLoader from Mods to see it in game.");',
+              """File pack = new File(game, "resourcepacks/" + PACK);
+                  File textures = new File(pack, "assets/minecraft/textures/entity");
+                  delete(new File(pack, "assets"));
+                  // Minecraft picks the default skin from the account UUID
+                  java.util.List<java.util.UUID> uuids = new java.util.ArrayList<>();
+                  uuids.add(java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + user).getBytes("UTF-8")));
+                  if (account != null) uuids.add(java.util.UUID.fromString(account.profileId));
+                  else uuids.add(new java.util.UUID(0, 0));
+                  String[] order = {"alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"};
+                  for (java.util.UUID id : uuids) {
+                      int i = Math.floorMod(id.hashCode(), 18);
+                      save(skin, new File(textures, "player/" + (i < 9 ? "slim" : "wide") + "/" + order[i % 9] + ".png"));
+                      save(skin, new File(textures, (id.hashCode() & 1) == 1 ? "alex.png" : "steve.png"));
+                  }
+                  JSONObject info = new JSONObject().put("description", "Red Skull skin");
+                  int major = 0, format = 0;
+                  File jar = gameJar(instance);
+                  if (jar != null) {
+                      try (ZipFile zip = new ZipFile(jar)) {
+                          ZipEntry entry = zip.getEntry("version.json");
+                          if (entry != null) {
+                              try (java.util.Scanner s = new java.util.Scanner(zip.getInputStream(entry), "UTF-8").useDelimiter("\\\\A")) {
+                                  JSONObject versions = new JSONObject(s.next()).optJSONObject("pack_version");
+                                  if (versions != null) {
+                                      major = versions.optInt("resource_major", 0);
+                                      format = versions.optInt("resource", 0);
+                                  }
+                              }
+                          }
+                      }
+                  }
+                  if (major > 0) info.put("min_format", major).put("max_format", major);
+                  else if (format > 0) info.put("pack_format", format);
+                  else info.put("pack_format", 15).put("supported_formats", new JSONArray().put(1).put(999));
+                  try (OutputStream out = new FileOutputStream(new File(pack, "pack.mcmeta"))) {
+                      out.write(new JSONObject().put("pack", info).toString().getBytes("UTF-8"));
+                  }
+                  setEnabled(game, true);
+                  status.setText("Skin saved. Restart the game to see it.");""")
+          sub(f, "In game skin needs the CustomSkinLoader mod.", "Restart the game after uploading.")
+
+          # 3. FPS: applied once, you can change these settings afterwards
+          sub(java / "prefs/LauncherPreferences.java", 'PREF_SCALE_FACTOR = DEFAULT_PREF.getInt(',
+              """if(!DEFAULT_PREF.getBoolean("rsFpsScale", false))
+                      DEFAULT_PREF.edit().putInt("resolutionRatio", 60).putBoolean("rsFpsScale", true).apply();
+                  PREF_SCALE_FACTOR = DEFAULT_PREF.getInt(""")
+          sub(java / "utils/jre/GameRunner.java", "GameOptionsUtils.fixOptions(isLtw);",
+              """File rsDone = new File(gamedir, ".rs_fps");
+                  if(!rsDone.exists()) {
+                      try {
+                          MCOptionUtils.load(gamedir.getAbsolutePath());
+                          String[][] fast = {{"renderDistance", "5"}, {"simulationDistance", "5"}, {"graphicsMode", "0"},
+                                  {"graphicsPreset", "\\"fast\\""}, {"particles", "2"}, {"renderClouds", "\\"false\\""},
+                                  {"entityShadows", "false"}, {"enableVsync", "false"}, {"maxFps", "260"},
+                                  {"mipmapLevels", "0"}, {"biomeBlendRadius", "0"}};
+                          for(String[] o : fast) MCOptionUtils.set(o[0], o[1]);
+                          MCOptionUtils.save();
+                          if(!rsDone.createNewFile()) Log.w("RedSkulls", "FPS marker not created");
+                      } catch (Exception e) {
+                          Log.e("RedSkulls", "Failed to apply FPS settings", e);
+                      }
+                  }
+
+                  GameOptionsUtils.fixOptions(isLtw);""")
+          print("Name, skin and FPS fixes applied")
+          PY
+
       - name: Add Renderer Libraries
         working-directory: launcher
         run: |
@@ -1803,7 +1896,11 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks app_mojo/debug.keystore \
             --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android \
             --out out/Red-Skulls-release.apk app_mojo/build/outputs/apk/full/release/*.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify out/Red-Skulls-release.apk
+          for apk in out/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c 4 "$apk"
+          done
+          (cd out && ls -l *.apk && sha256sum *.apk) | tee -a "$GITHUB_STEP_SUMMARY"
           for apk in out/*.apk; do
             for lib in libgl4es_114 libltw libEGL_mesa libgallium_dri; do
               unzip -l "$apk" | grep -q "lib/arm64-v8a/$lib.so" || { echo "::error::$lib missing in $apk"; exit 1; }
