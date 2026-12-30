@@ -1,4 +1,5 @@
-name: RED NOVA Launcher (Mojo)
+
+name: Red Skulls Launcher
 
 'on':
   workflow_dispatch:
@@ -39,6 +40,7 @@ jobs:
       - name: Apply Black-Red Theme
         working-directory: launcher
         run: |
+          pip install pillow
           python3 - <<'PY'
           import colorsys, pathlib, re
 
@@ -65,7 +67,7 @@ jobs:
               old = f.read_text(encoding="utf-8")
               new = HEX.sub(recolor, old)
               changed += new != old
-              new, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>RED NOVA\g<2>', new)
+              new, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Red Skulls Launcher\g<2>', new)
               named += n
               if new != old:
                   f.write_text(new, encoding="utf-8")
@@ -75,6 +77,26 @@ jobs:
               raise SystemExit("No colours changed: check the source layout")
           if not named:
               print("::warning::app_name not found, app name is unchanged")
+
+          from PIL import Image
+          count = 0
+          for f in pathlib.Path("app_mojo/src").glob("*/res/drawable*/*"):
+              if f.suffix not in (".png", ".webp"):
+                  continue
+              img = Image.open(f).convert("RGBA")
+              px, hit = img.load(), False
+              for y in range(img.height):
+                  for x in range(img.width):
+                      r, g, b, a = px[x, y]
+                      if a and max(r, g, b) - min(r, g, b) > 50:
+                          v = max(r, g, b)
+                          px[x, y] = (v, int(v * 0.12), int(v * 0.15), a)
+                          hit = True
+              if hit:
+                  img.save(f, lossless=True)
+                  print("Turned red:", f)
+                  count += 1
+          print("Images recoloured:", count)
           PY
 
       - name: Apply My Logo
@@ -217,23 +239,86 @@ jobs:
           print("Logo applied to", len(targets), "resources")
           PY
 
-      - name: Build APK
+      - name: Set App Name
         working-directory: launcher
         run: |
-          chmod +x gradlew
-          ./gradlew :app_mojo:assembleDebug --no-daemon --stacktrace
+          python3 - <<'PY'
+          import pathlib, re
+          f = pathlib.Path("app_mojo/src/main/AndroidManifest.xml")
+          t = f.read_text(encoding="utf-8")
+          t, n = re.subn(r'(<application\b[^>]*?android:label=")[^"]*(")', r'\g<1>Red Skulls Launcher\g<2>', t)
+          t, m = re.subn(r'android:label="@string/app_(?:short_)?name"', 'android:label="Red Skulls Launcher"', t)
+          if not n + m:
+              raise SystemExit("App label not found in AndroidManifest.xml")
+          f.write_text(t, encoding="utf-8")
+          print("App name set in", n + m, "places")
+          PY
 
-      - name: Collect APK
+      - name: Add Download Screen
         working-directory: launcher
         run: |
-          mkdir -p out
-          find . -type f -path "*/build/outputs/*.apk" -exec cp -v {} out/ \;
-          ls out/*.apk
+          mkdir -p app_mojo/src/main/java/net/redskulls
+          cat > app_mojo/src/main/java/net/redskulls/DownloadActivity.java <<'JAVA'
+          package net.redskulls;
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: RED-NOVA-Launcher
-          path: launcher/out/*.apk
-          if-no-files-found: error
-          retention-days: 14
+          import android.app.*;
+          import android.content.Context;
+          import android.net.Uri;
+          import android.os.*;
+          import android.text.InputType;
+          import android.widget.*;
+          import org.json.*;
+          import java.io.*;
+          import java.net.*;
+          import java.util.*;
+
+          public class DownloadActivity extends Activity {
+              private EditText version, query;
+              private ArrayAdapter<String> adapter;
+              private final List<String> ids = new ArrayList<>();
+              private String type = "mod", loader = "fabric";
+
+              @Override
+              protected void onCreate(Bundle saved) {
+                  super.onCreate(saved);
+                  LinearLayout root = column(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(0xFF0B0708);
+                  root.setPadding(24, 24, 24, 24);
+                  root.setFitsSystemWindows(true);
+                  LinearLayout tabs = column(LinearLayout.HORIZONTAL);
+                  tabs.addView(button("Mods", () -> pick("mod")), weight());
+                  tabs.addView(button("Resource Packs", () -> pick("resourcepack")), weight());
+                  tabs.addView(button("Shaders", () -> pick("shader")), weight());
+                  root.addView(tabs);
+                  version = field("Minecraft version, e.g. 1.20.1");
+                  query = field("Search name");
+                  root.addView(version);
+                  root.addView(query);
+                  Button[] loaderButton = new Button[1];
+                  loaderButton[0] = button("Mod loader: fabric", () -> {
+                      loader = loader.equals("fabric") ? "forge" : "fabric";
+                      loaderButton[0].setText("Mod loader: " + loader);
+                  });
+                  root.addView(loaderButton[0]);
+                  root.addView(button("Search", this::search));
+                  adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
+                  ListView list = new ListView(this);
+                  list.setAdapter(adapter);
+                  list.setOnItemClickListener((p, v, i, id) -> download(ids.get(i)));
+                  root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+                  setContentView(root);
+              }
+
+              private LinearLayout column(int orientation) {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(orientation);
+                  return l;
+              }
+
+              private LinearLayout.LayoutParams weight() {
+                  return new LinearLayout.LayoutParams(0, -2, 1);
+              }
+
+              private Button button(String text, Runnable action) {
+                  Button b = new Button(this);
+                  b.setT
