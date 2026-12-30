@@ -1,0 +1,83 @@
+name: RED NOVA Launcher (Mojo)
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout MojoLauncher Source
+        uses: actions/checkout@v7
+        with:
+          repository: MojoLauncher/MojoLauncher
+          ref: v3_openjdk
+          submodules: recursive
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Apply Black-Red Theme
+        run: |
+          python3 - <<'PY'
+          import colorsys, pathlib, re
+
+          res = pathlib.Path("app_mojo/src/main/res")
+          HEX = re.compile(r'(?<=[>"])#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?=[<"])')
+
+          def recolor(m):
+              h = m.group(1)
+              if len(h) < 6:
+                  h = "".join(c * 2 for c in h)
+              alpha, rgb = h[:-6], h[-6:]
+              r, g, b = (int(rgb[i:i+2], 16) / 255 for i in (0, 2, 4))
+              hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+              if max(r, g, b) - min(r, g, b) > 0.2:      # accent colour -> red
+                  r, g, b = colorsys.hls_to_rgb(0.0, min(light, 0.5), max(sat, 0.75))
+              elif light < 0.45:                          # dark background -> near black
+                  r, g, b = (c * 0.3 for c in (r, g, b))
+              return "#" + alpha + "".join(f"{round(c * 255):02X}" for c in (r, g, b))
+
+          changed = named = 0
+          for f in res.rglob("*.xml"):
+              if not f.parent.name.startswith(("values", "drawable", "color", "layout")):
+                  continue
+              old = f.read_text(encoding="utf-8")
+              new = HEX.sub(recolor, old)
+              changed += new != old
+              new, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>RED NOVA\g<2>', new)
+              named += n
+              if new != old:
+                  f.write_text(new, encoding="utf-8")
+
+          print(f"Recoloured files: {changed}, app name entries: {named}")
+          if not changed:
+              raise SystemExit("No colours changed: check the source layout")
+          if not named:
+              print("::warning::app_name not found, app name is unchanged")
+          PY
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app_mojo:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: RED-NOVA-Launcher
+          path: app_mojo/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
