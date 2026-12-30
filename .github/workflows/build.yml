@@ -1,1 +1,468 @@
+name: Red Skulls Launcher
 
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout My Repository
+        uses: actions/checkout@v7
+
+      - name: Checkout MojoLauncher Source
+        uses: actions/checkout@v7
+        with:
+          repository: MojoLauncher/MojoLauncher
+          ref: v3_openjdk
+          path: launcher
+          submodules: recursive
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Apply Black-Red Theme
+        working-directory: launcher
+        run: |
+          pip install pillow
+          python3 - <<'PY'
+          import colorsys, pathlib, re
+
+          res = pathlib.Path("app_mojo/src/main/res")
+          HEX = re.compile(r'(?<=[>"])#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?=[<"])')
+
+          def recolor(m):
+              h = m.group(1)
+              if len(h) < 6:
+                  h = "".join(c * 2 for c in h)
+              alpha, rgb = h[:-6], h[-6:]
+              r, g, b = (int(rgb[i:i+2], 16) / 255 for i in (0, 2, 4))
+              hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+              if max(r, g, b) - min(r, g, b) > 0.2:      # accent colour -> red
+                  r, g, b = colorsys.hls_to_rgb(0.0, min(light, 0.5), max(sat, 0.75))
+              elif light < 0.45:                          # dark background -> near black
+                  r, g, b = (c * 0.3 for c in (r, g, b))
+              return "#" + alpha + "".join(f"{round(c * 255):02X}" for c in (r, g, b))
+
+          changed = named = 0
+          for f in res.rglob("*.xml"):
+              if not f.parent.name.startswith(("values", "drawable", "color", "layout")):
+                  continue
+              old = f.read_text(encoding="utf-8")
+              new = HEX.sub(recolor, old)
+              changed += new != old
+              new, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Red Skulls Launcher\g<2>', new)
+              named += n
+              if new != old:
+                  f.write_text(new, encoding="utf-8")
+
+          print(f"Recoloured files: {changed}, app name entries: {named}")
+          if not changed:
+              raise SystemExit("No colours changed: check the source layout")
+          if not named:
+              print("::warning::app_name not found, app name is unchanged")
+
+          from PIL import Image
+          count = 0
+          for f in pathlib.Path("app_mojo/src").glob("*/res/drawable*/*"):
+              if f.suffix not in (".png", ".webp"):
+                  continue
+              img = Image.open(f).convert("RGBA")
+              px, hit = img.load(), False
+              for y in range(img.height):
+                  for x in range(img.width):
+                      r, g, b, a = px[x, y]
+                      if a and max(r, g, b) - min(r, g, b) > 50:
+                          v = max(r, g, b)
+                          px[x, y] = (v, int(v * 0.12), int(v * 0.15), a)
+                          hit = True
+              if hit:
+                  img.save(f, lossless=True)
+                  print("Turned red:", f)
+                  count += 1
+          print("Images recoloured:", count)
+          PY
+
+      - name: Apply My Logo
+        working-directory: launcher
+        run: |
+          pip install pillow
+          python3 - <<'PY'
+          import pathlib, re
+          from PIL import Image
+
+          import base64, io
+          LOGO = """
+          /9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUEBAYFBQUGBgYHCQ4JCQgICRINDQoOFRIWFhUSFBQXGiEcFxgfGRQUHScdHyIj
+          JSUlFhwpLCgkKyEkJST/2wBDAQYGBgkICREJCREkGBQYJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk
+          JCQkJCQkJCT/wAARCAEAAQADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUF
+          BAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVW
+          V1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi
+          4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAEC
+          AxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm
+          Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq
+          8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD56ooorQQUUUUAFFFFABRRRQAUUAEniigAoo7UKNxxQA+Ncc0+iiqEFFFLzTEJRS5ozQAl
+          Ml6Cn1E5y30pMYlFFFSMKKKKACiiigAooooAKsPjyLcnoM/zqvU8v+ptx/s/1rKpuv66HbhG1Co12X/pSNQUGgdB9KK8g/Ro6oxK
+          KKK9w/LAooooAKKKKACiilRdxoAfGuOfWozwamqJxhjTYhKkjGBmowMnFTUIGFFFLVCEpaKWkAlJS0lACO20VFSscmkqRhRRRQMK
+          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
+          """
+          img = Image.open(io.BytesIO(base64.b64decode(LOGO))).convert("RGBA")
+          main = pathlib.Path("app_mojo/src/main")
+          manifest = (main / "AndroidManifest.xml").read_text(encoding="utf-8")
+          icons = {n for _, n in re.findall(r'android:(?:icon|roundIcon|logo|banner)="@(mipmap|drawable)/(\w+)"', manifest)}
+          if not icons:
+              raise SystemExit("App icon name not found in AndroidManifest.xml")
+
+          targets = {}
+          for f in pathlib.Path("app_mojo/src").glob("*/res/*/*"):
+              name = f.name.split(".")[0]
+              kind = f.parent.name.split("-")[0]
+              branded = re.search(r"mojo|logo", name, re.I) and f.suffix in (".png", ".webp", ".xml")
+              if kind in ("mipmap", "drawable") and (name in icons or branded):
+                  if f.suffix == ".xml" and not re.search(r"<(vector|adaptive-icon|bitmap|layer-list)\b", f.read_text(encoding="utf-8")):
+                      continue
+                  targets[(f.parent.parent, kind, name)] = True
+                  print("Replacing", f)
+                  f.unlink()
+
+          for res, kind, name in targets:
+              out = res / (kind + "-xxxhdpi")
+              out.mkdir(exist_ok=True)
+              img.resize((192, 192), Image.LANCZOS).save(out / (name + ".png"))
+
+          asset = main / "assets" / "mojo.png"
+          if asset.exists():
+              img.resize((512, 512), Image.LANCZOS).save(asset)
+          print("Logo applied to", len(targets), "resources")
+          PY
+
+      - name: Set App Name
+        working-directory: launcher
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          f = pathlib.Path("app_mojo/src/main/AndroidManifest.xml")
+          t = f.read_text(encoding="utf-8")
+          t, n = re.subn(r'(<application\b[^>]*?android:label=")[^"]*(")', r'\g<1>Red Skulls Launcher\g<2>', t)
+          t, m = re.subn(r'android:label="@string/app_(?:short_)?name"', 'android:label="Red Skulls Launcher"', t)
+          if not n + m:
+              raise SystemExit("App label not found in AndroidManifest.xml")
+          f.write_text(t, encoding="utf-8")
+          print("App name set in", n + m, "places")
+          PY
+
+      - name: Add Download Screen
+        working-directory: launcher
+        run: |
+          mkdir -p app_mojo/src/main/java/net/redskulls
+          cat > app_mojo/src/main/java/net/redskulls/DownloadActivity.java <<'JAVA'
+          package net.redskulls;
+
+          import android.app.*;
+          import android.content.Context;
+          import android.net.Uri;
+          import android.os.*;
+          import android.text.InputType;
+          import android.widget.*;
+          import org.json.*;
+          import java.io.*;
+          import java.net.*;
+          import java.util.*;
+
+          public class DownloadActivity extends Activity {
+              private EditText version, query;
+              private ArrayAdapter<String> adapter;
+              private final List<String> ids = new ArrayList<>();
+              private String type = "mod", loader = "fabric";
+
+              @Override
+              protected void onCreate(Bundle saved) {
+                  super.onCreate(saved);
+                  LinearLayout root = column(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(0xFF0B0708);
+                  root.setPadding(24, 24, 24, 24);
+                  root.setFitsSystemWindows(true);
+                  LinearLayout tabs = column(LinearLayout.HORIZONTAL);
+                  tabs.addView(button("Mods", () -> pick("mod")), weight());
+                  tabs.addView(button("Resource Packs", () -> pick("resourcepack")), weight());
+                  tabs.addView(button("Shaders", () -> pick("shader")), weight());
+                  root.addView(tabs);
+                  version = field("Minecraft version, e.g. 1.20.1");
+                  query = field("Search name");
+                  root.addView(version);
+                  root.addView(query);
+                  Button[] loaderButton = new Button[1];
+                  loaderButton[0] = button("Mod loader: fabric", () -> {
+                      loader = loader.equals("fabric") ? "forge" : "fabric";
+                      loaderButton[0].setText("Mod loader: " + loader);
+                  });
+                  root.addView(loaderButton[0]);
+                  root.addView(button("Search", this::search));
+                  adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
+                  ListView list = new ListView(this);
+                  list.setAdapter(adapter);
+                  list.setOnItemClickListener((p, v, i, id) -> download(ids.get(i)));
+                  root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+                  setContentView(root);
+              }
+
+              private LinearLayout column(int orientation) {
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(orientation);
+                  return l;
+              }
+
+              private LinearLayout.LayoutParams weight() {
+                  return new LinearLayout.LayoutParams(0, -2, 1);
+              }
+
+              private Button button(String text, Runnable action) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setTextColor(0xFFFFFFFF);
+                  b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFC8121F));
+                  b.setOnClickListener(v -> action.run());
+                  return b;
+              }
+
+              private EditText field(String hint) {
+                  EditText e = new EditText(this);
+                  e.setHint(hint);
+                  e.setInputType(InputType.TYPE_CLASS_TEXT);
+                  e.setTextColor(0xFFFFFFFF);
+                  e.setHintTextColor(0xFFB9A9AB);
+                  return e;
+              }
+
+              private void pick(String t) {
+                  type = t;
+                  search();
+              }
+
+              private void toast(String s) {
+                  runOnUiThread(() -> Toast.makeText(this, s, Toast.LENGTH_LONG).show());
+              }
+
+              private String get(String address) throws IOException {
+                  HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+                  c.setRequestProperty("User-Agent", "RedSkullsLauncher/1.0");
+                  c.setConnectTimeout(15000);
+                  c.setReadTimeout(15000);
+                  try (Scanner s = new Scanner(c.getInputStream(), "UTF-8").useDelimiter("\\A")) {
+                      return s.hasNext() ? s.next() : "";
+                  } finally {
+                      c.disconnect();
+                  }
+              }
+
+              private void search() {
+                  String v = version.getText().toString().trim();
+                  String q = query.getText().toString().trim();
+                  String t = type, l = loader;
+                  if (v.isEmpty()) {
+                      toast("Enter the Minecraft version first");
+                      return;
+                  }
+                  new Thread(() -> {
+                      try {
+                          String facets = "[[\"project_type:" + t + "\"],[\"versions:" + v + "\"]"
+                                  + (t.equals("mod") ? ",[\"categories:" + l + "\"]" : "") + "]";
+                          JSONArray hits = new JSONObject(get("https://api.modrinth.com/v2/search?limit=30&query="
+                                  + Uri.encode(q) + "&facets=" + Uri.encode(facets))).getJSONArray("hits");
+                          List<String> names = new ArrayList<>(), found = new ArrayList<>();
+                          for (int i = 0; i < hits.length(); i++) {
+                              names.add(hits.getJSONObject(i).getString("title"));
+                              found.add(hits.getJSONObject(i).getString("project_id"));
+                          }
+                          runOnUiThread(() -> {
+                              ids.clear();
+                              ids.addAll(found);
+                              adapter.clear();
+                              adapter.addAll(names);
+                              if (names.isEmpty()) toast("Nothing found");
+                          });
+                      } catch (Exception e) {
+                          toast("Search failed: " + e.getMessage());
+                      }
+                  }).start();
+              }
+
+              private void download(String project) {
+                  String v = version.getText().toString().trim();
+                  String t = type, l = loader;
+                  new Thread(() -> {
+                      try {
+                          String url = "https://api.modrinth.com/v2/project/" + project + "/version?game_versions="
+                                  + Uri.encode("[\"" + v + "\"]");
+                          if (t.equals("mod")) url += "&loaders=" + Uri.encode("[\"" + l + "\"]");
+                          JSONArray versions = new JSONArray(get(url));
+                          if (versions.length() == 0) {
+                              toast("No file for this version");
+                              return;
+                          }
+                          JSONArray files = versions.getJSONObject(0).getJSONArray("files");
+                          JSONObject file = files.getJSONObject(0);
+                          for (int i = 0; i < files.length(); i++) {
+                              if (files.getJSONObject(i).getBoolean("primary")) file = files.getJSONObject(i);
+                          }
+                          String name = file.getString("filename");
+                          DownloadManager.Request r = new DownloadManager.Request(Uri.parse(file.getString("url")));
+                          r.setTitle(name);
+                          r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                          r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "RedSkulls/" + t + "/" + name);
+                          ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(r);
+                          toast("Downloading to Download/RedSkulls/" + t);
+                      } catch (Exception e) {
+                          toast("Download failed: " + e.getMessage());
+                      }
+                  }).start();
+              }
+          }
+          JAVA
+          python3 - <<'PY'
+          import pathlib
+          f = pathlib.Path("app_mojo/src/main/AndroidManifest.xml")
+          t = f.read_text(encoding="utf-8")
+          activity = """<activity android:name="net.redskulls.DownloadActivity" android:exported="true"
+              android:label="Skulls Downloads" android:taskAffinity="net.redskulls.downloads"
+              android:theme="@android:style/Theme.Material.NoActionBar">
+              <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+              </intent-filter>
+          </activity>
+          """
+          assert "</application>" in t
+          f.write_text(t.replace("</application>", activity + "</application>"), encoding="utf-8")
+          PY
+
+      - name: Build APK
+        working-directory: launcher
+        run: |
+          chmod +x gradlew
+          ./gradlew :app_mojo:assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        working-directory: launcher
+        run: |
+          mkdir -p out
+          find . -type f -path "*/build/outputs/*.apk" -exec cp -v {} out/ \;
+          ls out/*.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: Red-Skulls-Launcher
+          path: launcher/out/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Layout Files
+        uses: actions/upload-artifact@v7
+        with:
+          name: layouts
+          path: |
+            launcher/app_mojo/src/main/res/layout*/*.xml
+            launcher/app_mojo/src/main/java/**/*Fragment.java
