@@ -1283,6 +1283,298 @@ jobs:
               'android:name=".LauncherActivity"\n            android:screenOrientation="sensorLandscape"')
           PY
 
+      - name: Only My Skin And Safe FPS Boost
+        working-directory: launcher
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          java = pathlib.Path("app_mojo/src/main/java/net/redskulls")
+          def sub(f, old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          f = java / "SkinFragment.java"
+          t = f.read_text(encoding="utf-8")
+          start = t.index("        for (String name : PLAYERS) {")
+          end = t.index("        // Use the exact pack format")
+          new = """        delete(new File(pack, "assets"));
+                  // Replace only the default skin that belongs to this account
+                  git.artdeell.mojo.authenticator.accounts.Account account =
+                          git.artdeell.mojo.authenticator.accounts.Accounts.getCurrent();
+                  String user = account == null ? "Steve" : account.username;
+                  int[] ids = {0, java.util.UUID.nameUUIDFromBytes(("OfflinePlayer:" + user).getBytes("UTF-8")).hashCode()};
+                  for (int id : ids) {
+                      int i = Math.floorMod(id, PLAYERS.length * 2);
+                      String model = i < PLAYERS.length ? "slim" : "wide";
+                      String[] order = {"alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"};
+                      save(skin, new File(textures, "player/" + model + "/" + order[i % 9] + ".png"));
+                      save(skin, new File(textures, (id & 1) == 1 ? "alex.png" : "steve.png"));
+                  }
+
+          """
+          f.write_text(t[:start] + new + t[end:], encoding="utf-8")
+          sub(f, "        draw();\n        return root;",
+              "        if (saved(false).isFile()) {\n            try {\n"
+              "                apply(BitmapFactory.decodeFile(saved(false).getAbsolutePath()));\n"
+              "            } catch (Exception e) {\n                status.setText(\"Skin update failed: \" + e.getMessage());\n"
+              "            }\n        }\n        draw();\n        return root;")
+
+          # Sodium can close the game on the GL4ES renderer
+          f = java / "ModStoreFragment.java"
+          t = f.read_text(encoding="utf-8")
+          f.write_text("".join(l for l in t.splitlines(True) if 'install("sodium")' not in l), encoding="utf-8")
+          PY
+
+      - name: Per Player Skin Low Lag Premium Look
+        working-directory: launcher
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          main = pathlib.Path("app_mojo/src/main")
+          java = main / "java/net/redskulls"
+          def sub(f, old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new), encoding="utf-8")
+
+          # Skin goes to CustomSkinLoader, which matches by player name
+          f = java / "SkinFragment.java"
+          t = f.read_text(encoding="utf-8")
+          start = t.index("    private void apply(Bitmap skin)")
+          end = t.index("    /** Adds or removes the pack")
+          apply = """    private void apply(Bitmap skin) throws Exception {
+                  Instance instance = Instances.loadSelectedInstance();
+                  if (instance == null) {
+                      status.setText("Skin saved. Select a profile, then upload again.");
+                      return;
+                  }
+                  File game = instance.getGameDirectory();
+                  setEnabled(game, false);
+                  delete(new File(game, "resourcepacks/" + PACK));
+                  git.artdeell.mojo.authenticator.accounts.Account account =
+                          git.artdeell.mojo.authenticator.accounts.Accounts.getCurrent();
+                  String user = account == null ? "Steve" : account.username;
+                  save(skin, new File(game, "CustomSkinLoader/LocalSkin/skins/" + user + ".png"));
+                  status.setText("Skin saved. Install CustomSkinLoader from Mods Install to see it in game.");
+              }
+
+          """
+          f.write_text(t[:start] + apply + t[end:], encoding="utf-8")
+          sub(f, "Skin works in game with offline accounts.", "In game skin needs the CustomSkinLoader mod.")
+
+          # One tap low lag video settings
+          f = java / "ModStoreFragment.java"
+          sub(f, "tools.addView(boost, RsUi.wrap(c));", """tools.addView(boost, RsUi.wrap(c));
+                  Button lag = RsUi.button(c, "Low Lag", false);
+                  lag.setOnClickListener(v -> lowLag());
+                  tools.addView(lag, RsUi.wrap(c));""")
+          sub(f, "    private EditText field(", """    private void lowLag() {
+                  if (instance == null) return;
+                  String[][] wanted = {{"renderDistance", "6"}, {"simulationDistance", "5"}, {"graphicsMode", "0"},
+                          {"particles", "2"}, {"renderClouds", "\\"false\\""}, {"enableVsync", "false"},
+                          {"maxFps", "260"}, {"entityShadows", "false"}};
+                  try {
+                      File game = instance.getGameDirectory();
+                      File file = new File(game, "options.txt");
+                      String text = file.isFile() ? Tools.read(file.getAbsolutePath()) : "";
+                      StringBuilder out = new StringBuilder();
+                      for (String line : text.split("\\n")) {
+                          boolean replaced = false;
+                          for (String[] w : wanted) if (line.startsWith(w[0] + ":")) replaced = true;
+                          if (!replaced && !line.isEmpty()) out.append(line).append('\\n');
+                      }
+                      for (String[] w : wanted) out.append(w[0]).append(':').append(w[1]).append('\\n');
+                      if (!game.isDirectory() && !game.mkdirs()) throw new IOException("Cannot create folder");
+                      try (OutputStream stream = new FileOutputStream(file)) {
+                          stream.write(out.toString().getBytes("UTF-8"));
+                      }
+                      status.setText("Low lag settings applied");
+                  } catch (IOException e) {
+                      status.setText("Failed: " + e.getMessage());
+                  }
+              }
+
+              private EditText field(""")
+
+          # Gold edged premium look
+          sub(java / "RsUi.java", "0xFF4A1A21", "0x99D4AF5A")
+          sub(java / "RsUi.java", "b.setAllCaps(false);", "b.setAllCaps(false);\n        b.setLetterSpacing(0.04f);\n        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);")
+          sub(main / "res/drawable/rs_card.xml", "#8A1E28", "#B8D4AF5A")
+          sub(main / "res/drawable/button_flat.xml", "#7A1C25", "#99D4AF5A")
+          PY
+
+      - name: Clean Premium GUI And Sharp 3D Skin
+        working-directory: launcher
+        run: |
+          cat > ui.py <<'PY'
+          import pathlib
+          main = pathlib.Path("app_mojo/src/main")
+          java, draw = main / "java/net/redskulls", main / "res/drawable"
+          def sub(f, old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new), encoding="utf-8")
+
+          # Sharp pixels, light and shade on each face, ground shadow
+          f = java / "Skin3DView.java"
+          sub(f, "if (skin == null) return;", """if (skin == null) return;
+                  paint.setFilterBitmap(false);
+                  paint.setAntiAlias(false);
+                  paint.setColorFilter(null);
+                  paint.setColor(0x66000000);
+                  float s = Math.min(getWidth() / 22f, getHeight() / 38f);
+                  canvas.drawOval(getWidth() / 2f - 8 * s, getHeight() / 2f + 16 * s,
+                          getWidth() / 2f + 8 * s, getHeight() / 2f + 18 * s, paint);
+                  paint.setColor(0xFF000000);""")
+          sub(f, "matrix.setPolyToPoly(", """float[] p = turn(ux, uy, uz), q = turn(vx, vy, vz);
+                  float nx = p[1] * q[2] - p[2] * q[1], ny = p[2] * q[0] - p[0] * q[2], nz = p[0] * q[1] - p[1] * q[0];
+                  float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                  float light = Math.max(0, (-0.4f * nx - 0.6f * ny + 0.7f * nz) / (length * 1.005f));
+                  int k = Math.min(255, (int) (140 + 130 * light));
+                  paint.setColorFilter(new LightingColorFilter(k * 0x010101, 0));
+                  matrix.setPolyToPoly(""")
+
+          # One accent colour, flat surfaces, press feedback
+          f = java / "RsUi.java"
+          sub(f, "g.setOrientation(GradientDrawable.Orientation.TL_BR);", "")
+          sub(f, "g.setColors(new int[]{color, color == RED ? 0xFF8E0812 : 0xFF12090B});", "g.setColor(color);")
+          sub(f, "dp(c, 16)", "dp(c, 12)")
+          sub(f, "0x99D4AF5A", "0x22FFFFFF")
+          sub(f, "b.setBackground(box(c, red ? RED : CARD));", """b.setBackground(new android.graphics.drawable.RippleDrawable(
+                          android.content.res.ColorStateList.valueOf(0x55FFFFFF), box(c, red ? RED : CARD), null));
+                  b.setStateListAnimator(null);
+                  b.setOnTouchListener((v, e) -> {
+                      float to = e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN
+                              || e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE ? 0.96f : 1f;
+                      v.animate().scaleX(to).scaleY(to).setDuration(90).start();
+                      return false;
+                  });""")
+          sub(f, "dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8)", "dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8)")
+
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          def shape(color, stroke="#22FFFFFF"):
+              return ('<shape><solid android:color="%s"/><corners android:radius="12dp"/>'
+                      '<stroke android:width="1dp" android:color="%s"/></shape>' % (color, stroke))
+          def put(name, body):
+              (draw / name).write_text(body, encoding="utf-8")
+          for name in ("rs_card.xml", "button_flat.xml"):
+              put(name, '<ripple %s android:color="#55FFFFFF"><item>%s</item></ripple>' % (A, shape("#1A0E11")))
+          put("mine_button_background.xml", '<ripple %s android:color="#55FFFFFF"><item>%s</item></ripple>' % (A, shape("#E11D2E")))
+          put("rs_bg.xml", '<shape %s><solid android:color="#0B0708"/></shape>' % A)
+
+          # One icon family for the side bar
+          icons = {"home": "M3,11L12,3L21,11V21H14V15H10V21H3Z",
+                   "search": "M10,3a7,7 0,1 0,4.2 12.6L19.6,21L21,19.6L15.6,14.2A7,7 0,0 0,10 3ZM10,5a5,5 0,1 1,0 10a5,5 0,0 1,0 -10Z",
+                   "shirt": "M8,3L2,7L4,11L7,10V21H17V10L20,11L22,7L16,3L14,5H10Z",
+                   "sliders": "M3,5H13V3H15V5H21V7H15V9H13V7H3ZM3,11H7V9H9V11H21V13H9V15H7V13H3ZM3,17H15V15H17V17H21V19H17V21H15V19H3Z",
+                   "share": "M11,16V6L7,10L5.6,8.6L12,2.2L18.4,8.6L17,10L13,6V16ZM4,15H6V19H18V15H20V21H4Z"}
+          for name, path in icons.items():
+              put("rs_nav_%s.xml" % name, '<vector %s android:width="24dp" android:height="24dp" android:viewportWidth="24" '
+                  'android:viewportHeight="24"><path android:fillColor="#FFFFFF" android:pathData="%s"/></vector>' % (A, path))
+          for f in main.glob("res/layout*/activity_mojo_ui.xml"):
+              for old, new in (("ic_px_home", "home"), ("ic_px_search", "search"), ("rs_ic_shirt", "shirt"),
+                               ("ic_px_sliders", "sliders"), ("ic_px_sharelog", "share")):
+                  t = f.read_text(encoding="utf-8")
+                  a = t.index('android:id="@+id/rs_rail"')
+                  f.write_text(t[:a] + t[a:].replace('@drawable/%s"' % old, '@drawable/rs_nav_%s"' % new, 1), encoding="utf-8")
+
+          # Short labels
+          for f in main.glob("res/layout*/fragment_launcher.xml"):
+              sub(f, 'android:text="Mods Install"', 'android:text="Mods"')
+          f = java / "SkinFragment.java"
+          sub(f, '"Skins & Capes"', '"Skins"')
+          sub(f, '"+ Upload skin"', '"Upload skin"')
+          sub(f, '"+ Upload cape (preview)"', '"Add cape"')
+          sub(f, "Install CustomSkinLoader from Mods Install", "Install CustomSkinLoader from Mods")
+
+          f = java / "ModStoreFragment.java"
+          # Spacing on an 8 / 12 grid, flat rows instead of cards
+          sub(f, "root.setPadding(RsUi.dp(c, 10), RsUi.dp(c, 6), RsUi.dp(c, 10), RsUi.dp(c, 6));",
+              "root.setPadding(RsUi.dp(c, 12), RsUi.dp(c, 8), RsUi.dp(c, 12), RsUi.dp(c, 8));")
+          sub(f, "card.setBackground(RsUi.box(c, RsUi.CARD));", "")
+          sub(f, "card.setPadding(RsUi.dp(c, 10), RsUi.dp(c, 8), RsUi.dp(c, 10), RsUi.dp(c, 8));",
+              "card.setPadding(0, RsUi.dp(c, 8), 0, RsUi.dp(c, 8));")
+          # Same square, rounded mod icons
+          sub(f, "ImageView icon = new ImageView(c);", """ImageView icon = new ImageView(c);
+                      icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                      icon.setBackground(RsUi.box(c, RsUi.CARD));
+                      icon.setClipToOutline(true);""")
+          sub(f, "RsUi.dp(c, 44), RsUi.dp(c, 44)", "RsUi.dp(c, 48), RsUi.dp(c, 48)")
+          # Keyboard: keep buttons visible, search from the keyboard
+          sub(f, "query = field(c, \"Search...\");", """query = field(c, "Search mods");
+                  requireActivity().getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                  query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                          | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+                  query.setOnEditorActionListener((v, id, e) -> {
+                      search(0);
+                      return true;
+                  });""")
+          # Loading state on Install
+          sub(f, "install.setOnClickListener(v -> install(id));", "install.setOnClickListener(v -> install(id, install));")
+          sub(f, "private void install(String project) {", """private void install(String project) {
+                  install(project, null);
+              }
+
+              private void install(String project, Button button) {""")
+          sub(f, 'status.setText("Installing...");', """status.setText("Installing...");
+                  if (button != null) {
+                      button.setEnabled(false);
+                      button.setText("Installing...");
+                  }""")
+          sub(f, 'ui(() -> status.setText("Installed: " + name));', """ui(() -> {
+                              status.setText("Installed: " + name);
+                              if (button != null) button.setText("Installed");
+                          });""")
+          sub(f, 'ui(() -> status.setText("Install failed: " + e.getMessage()));', """ui(() -> {
+                              status.setText("Install failed: " + e.getMessage());
+                              if (button != null) {
+                                  button.setEnabled(true);
+                                  button.setText("Retry");
+                              }
+                          });""")
+          PY
+          python3 ui.py && rm ui.py
+
+      - name: Launcher Background Music
+        working-directory: launcher
+        run: |
+          mkdir -p app_mojo/src/main/res/raw
+          cp ../music.mp3 app_mojo/src/main/res/raw/rs_music.mp3
+          python3 - <<'PY'
+          import pathlib
+          f = pathlib.Path("app_mojo/src/main/java/git/artdeell/mojo/LauncherActivity.java")
+          def sub(old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          sub("    private final ExtraListener<Boolean> mLaunchGameListener",
+              "    private android.media.MediaPlayer mMusic;\n\n    private final ExtraListener<Boolean> mLaunchGameListener")
+          # Stop as soon as Play is accepted
+          sub("Instance selectedInstance = Instances.loadSelectedInstance();",
+              "if(mMusic != null && mMusic.isPlaying()) mMusic.pause();\n\n        Instance selectedInstance = Instances.loadSelectedInstance();")
+          sub("        ContextExecutor.setActivity(this);\n",
+              """        ContextExecutor.setActivity(this);
+                  if(mMusic == null) {
+                      mMusic = android.media.MediaPlayer.create(this, R.raw.rs_music);
+                      if(mMusic != null) {
+                          mMusic.setLooping(true);
+                          mMusic.setVolume(0.5f, 0.5f);
+                      }
+                  }
+                  if(mMusic != null) mMusic.start();
+          """)
+          sub("        ContextExecutor.clearActivity();\n",
+              "        ContextExecutor.clearActivity();\n        if(mMusic != null && mMusic.isPlaying()) mMusic.pause();\n")
+          sub("        super.onDestroy();\n",
+              "        super.onDestroy();\n        if(mMusic != null) {\n            mMusic.release();\n            mMusic = null;\n        }\n")
+          PY
+
       - name: Set Discord Invite
         working-directory: launcher
         run: |
