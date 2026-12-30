@@ -195,202 +195,6 @@ jobs:
           print("App name set in", n + m, "places")
           PY
 
-      - name: Add Download Screen
-        working-directory: launcher
-        run: |
-          mkdir -p app_mojo/src/main/java/net/redskulls
-          cat > app_mojo/src/main/java/net/redskulls/DownloadActivity.java <<'JAVA'
-          package net.redskulls;
-
-          import android.app.*;
-          import android.content.Context;
-          import android.net.Uri;
-          import android.os.*;
-          import android.text.InputType;
-          import android.widget.*;
-          import org.json.*;
-          import java.io.*;
-          import java.net.*;
-          import java.util.*;
-
-          public class DownloadActivity extends Activity {
-              private EditText version, query;
-              private ArrayAdapter<String> adapter;
-              private final List<String> ids = new ArrayList<>();
-              private String type = "mod", loader = "fabric";
-
-              @Override
-              protected void onCreate(Bundle saved) {
-                  super.onCreate(saved);
-                  LinearLayout root = column(LinearLayout.VERTICAL);
-                  root.setBackgroundColor(0xFF0B0708);
-                  root.setPadding(24, 24, 24, 24);
-                  root.setFitsSystemWindows(true);
-                  LinearLayout tabs = column(LinearLayout.HORIZONTAL);
-                  tabs.addView(button("Mods", () -> pick("mod")), weight());
-                  tabs.addView(button("Resource Packs", () -> pick("resourcepack")), weight());
-                  tabs.addView(button("Shaders", () -> pick("shader")), weight());
-                  root.addView(tabs);
-                  root.addView(button("FPS Boost mods (Fabric)", this::boost));
-                  version = field("Minecraft version, e.g. 1.20.1");
-                  query = field("Search name");
-                  root.addView(version);
-                  root.addView(query);
-                  Button[] loaderButton = new Button[1];
-                  loaderButton[0] = button("Mod loader: fabric", () -> {
-                      loader = loader.equals("fabric") ? "forge" : "fabric";
-                      loaderButton[0].setText("Mod loader: " + loader);
-                  });
-                  root.addView(loaderButton[0]);
-                  root.addView(button("Search", this::search));
-                  adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
-                  ListView list = new ListView(this);
-                  list.setAdapter(adapter);
-                  list.setOnItemClickListener((p, v, i, id) -> download(ids.get(i)));
-                  root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-                  setContentView(root);
-                  String chosen = getIntent().getStringExtra("type");
-                  if (chosen != null) type = chosen;
-                  version.setText("1.21.1");
-                  search();
-              }
-
-              private LinearLayout column(int orientation) {
-                  LinearLayout l = new LinearLayout(this);
-                  l.setOrientation(orientation);
-                  return l;
-              }
-
-              private LinearLayout.LayoutParams weight() {
-                  return new LinearLayout.LayoutParams(0, -2, 1);
-              }
-
-              private Button button(String text, Runnable action) {
-                  Button b = new Button(this);
-                  b.setText(text);
-                  b.setTextColor(0xFFFFFFFF);
-                  b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFC8121F));
-                  b.setOnClickListener(v -> action.run());
-                  return b;
-              }
-
-              private EditText field(String hint) {
-                  EditText e = new EditText(this);
-                  e.setHint(hint);
-                  e.setInputType(InputType.TYPE_CLASS_TEXT);
-                  e.setTextColor(0xFFFFFFFF);
-                  e.setHintTextColor(0xFFB9A9AB);
-                  return e;
-              }
-
-              private void pick(String t) {
-                  type = t;
-                  search();
-              }
-
-              private void toast(String s) {
-                  runOnUiThread(() -> Toast.makeText(this, s, Toast.LENGTH_LONG).show());
-              }
-
-              private String get(String address) throws IOException {
-                  HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
-                  c.setRequestProperty("User-Agent", "RedSkullsLauncher/1.0");
-                  c.setConnectTimeout(15000);
-                  c.setReadTimeout(15000);
-                  try (Scanner s = new Scanner(c.getInputStream(), "UTF-8").useDelimiter("\\A")) {
-                      return s.hasNext() ? s.next() : "";
-                  } finally {
-                      c.disconnect();
-                  }
-              }
-
-              private void boost() {
-                  type = "mod";
-                  loader = "fabric";
-                  ids.clear();
-                  ids.addAll(Arrays.asList("sodium", "lithium", "ferrite-core"));
-                  adapter.clear();
-                  adapter.addAll("Sodium (faster rendering)", "Lithium (faster game logic)", "FerriteCore (uses less RAM)");
-                  toast("Tap each one to download");
-              }
-
-              private void search() {
-                  String v = version.getText().toString().trim();
-                  String q = query.getText().toString().trim();
-                  String t = type, l = loader;
-                  if (v.isEmpty()) {
-                      toast("Enter the Minecraft version first");
-                      return;
-                  }
-                  new Thread(() -> {
-                      try {
-                          String facets = "[[\"project_type:" + t + "\"],[\"versions:" + v + "\"]"
-                                  + (t.equals("mod") ? ",[\"categories:" + l + "\"]" : "") + "]";
-                          JSONArray hits = new JSONObject(get("https://api.modrinth.com/v2/search?limit=30&query="
-                                  + Uri.encode(q) + "&facets=" + Uri.encode(facets))).getJSONArray("hits");
-                          List<String> names = new ArrayList<>(), found = new ArrayList<>();
-                          for (int i = 0; i < hits.length(); i++) {
-                              names.add(hits.getJSONObject(i).getString("title"));
-                              found.add(hits.getJSONObject(i).getString("project_id"));
-                          }
-                          runOnUiThread(() -> {
-                              ids.clear();
-                              ids.addAll(found);
-                              adapter.clear();
-                              adapter.addAll(names);
-                              if (names.isEmpty()) toast("Nothing found");
-                          });
-                      } catch (Exception e) {
-                          toast("Search failed: " + e.getMessage());
-                      }
-                  }).start();
-              }
-
-              private void download(String project) {
-                  String v = version.getText().toString().trim();
-                  String t = type, l = loader;
-                  new Thread(() -> {
-                      try {
-                          String url = "https://api.modrinth.com/v2/project/" + project + "/version?game_versions="
-                                  + Uri.encode("[\"" + v + "\"]");
-                          if (t.equals("mod")) url += "&loaders=" + Uri.encode("[\"" + l + "\"]");
-                          JSONArray versions = new JSONArray(get(url));
-                          if (versions.length() == 0) {
-                              toast("No file for this version");
-                              return;
-                          }
-                          JSONArray files = versions.getJSONObject(0).getJSONArray("files");
-                          JSONObject file = files.getJSONObject(0);
-                          for (int i = 0; i < files.length(); i++) {
-                              if (files.getJSONObject(i).getBoolean("primary")) file = files.getJSONObject(i);
-                          }
-                          String name = file.getString("filename");
-                          DownloadManager.Request r = new DownloadManager.Request(Uri.parse(file.getString("url")));
-                          r.setTitle(name);
-                          r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                          r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "RedSkulls/" + t + "/" + name);
-                          ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(r);
-                          toast("Downloading to Download/RedSkulls/" + t);
-                      } catch (Exception e) {
-                          toast("Download failed: " + e.getMessage());
-                      }
-                  }).start();
-              }
-          }
-          JAVA
-          python3 - <<'PY'
-          import pathlib
-          f = pathlib.Path("app_mojo/src/main/AndroidManifest.xml")
-          t = f.read_text(encoding="utf-8")
-          activity = """<activity android:name="net.redskulls.DownloadActivity" android:exported="true"
-              android:label="Skulls Downloads" android:taskAffinity="net.redskulls.downloads"
-              android:theme="@android:style/Theme.Material.NoActionBar">
-          </activity>
-          """
-          assert "</application>" in t
-          f.write_text(t.replace("</application>", activity + "</application>"), encoding="utf-8")
-          PY
-
       - name: Red Skull UI
         working-directory: launcher
         run: |
@@ -497,7 +301,7 @@ jobs:
                       android:layout_weight="1"
                       android:text="%s"
                       android:textColor="#FFFFFF" />"""
-          header = HEADER % "\n".join(button % p for p in (("mods", "Mods"), ("packs", "Packs"), ("shaders", "Shaders")))
+          header = HEADER % "\n".join(button % p for p in (("mods", "Mods Install"), ("skins", "Skins")))
 
           layouts = list(res.glob("layout*/fragment_launcher.xml"))
           if not layouts:
@@ -521,13 +325,10 @@ jobs:
 
           fragment = main / "java/git/artdeell/mojo/fragments/MainMenuFragment.java"
           sub(fragment, "        mNewsButton.setOnClickListener(",
-              """        int[] stores = {R.id.rs_mods, R.id.rs_packs, R.id.rs_shaders};
-                  String[] types = {"mod", "resourcepack", "shader"};
-                  for (int i = 0; i < stores.length; i++) {
-                      String type = types[i];
-                      view.findViewById(stores[i]).setOnClickListener(v -> startActivity(
-                              new Intent(requireContext(), net.redskulls.DownloadActivity.class).putExtra("type", type)));
-                  }
+              """        view.findViewById(R.id.rs_mods).setOnClickListener(v -> Tools.swapFragment(requireActivity(),
+                          net.redskulls.ModStoreFragment.class, net.redskulls.ModStoreFragment.TAG, null));
+                  view.findViewById(R.id.rs_skins).setOnClickListener(v -> Tools.swapFragment(requireActivity(),
+                          net.redskulls.SkinFragment.class, net.redskulls.SkinFragment.TAG, null));
                   View header = view.findViewById(R.id.rs_header);
                   header.setAlpha(0f);
                   header.setTranslationY(-30f);
@@ -552,6 +353,755 @@ jobs:
 
               private void openGameDirectory(""")
           print("Home screen updated:", [str(f) for f in layouts])
+          PY
+
+      - name: Mods And Skins Screens
+        working-directory: launcher
+        run: |
+          mkdir -p app_mojo/src/main/java/net/redskulls
+          cat > app_mojo/src/main/java/net/redskulls/RsUi.java <<'JAVA'
+          package net.redskulls;
+
+          import android.content.Context;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.Gravity;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          import git.artdeell.mojo.instances.Instance;
+
+          final class RsUi {
+              static final int RED = 0xFFE11D2E, CARD = 0xFF1A0E11, DARK = 0xFF0B0708, GREY = 0xFFB9A9AB;
+
+              static int dp(Context c, int v) {
+                  return Math.round(v * c.getResources().getDisplayMetrics().density);
+              }
+
+              static GradientDrawable box(Context c, int color) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setColor(color);
+                  g.setCornerRadius(dp(c, 10));
+                  g.setStroke(dp(c, 1), 0xFF4A1A21);
+                  return g;
+              }
+
+              static TextView text(Context c, String s, int size, int color) {
+                  TextView t = new TextView(c);
+                  t.setText(s);
+                  t.setTextSize(size);
+                  t.setTextColor(color);
+                  return t;
+              }
+
+              static Button button(Context c, String s, boolean red) {
+                  Button b = new Button(c);
+                  b.setText(s);
+                  b.setAllCaps(false);
+                  b.setTextColor(Color.WHITE);
+                  b.setBackground(box(c, red ? RED : CARD));
+                  b.setGravity(Gravity.CENTER);
+                  b.setMinHeight(0);
+                  b.setMinimumHeight(0);
+                  b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
+                  return b;
+              }
+
+              static LinearLayout row(Context c) {
+                  LinearLayout l = new LinearLayout(c);
+                  l.setOrientation(LinearLayout.HORIZONTAL);
+                  l.setGravity(Gravity.CENTER_VERTICAL);
+                  return l;
+              }
+
+              static LinearLayout.LayoutParams wrap(Context c) {
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+                  p.setMargins(dp(c, 3), dp(c, 3), dp(c, 3), dp(c, 3));
+                  return p;
+              }
+
+              /** Minecraft version of a profile, for example 1.21.1 or 26.3 */
+              static String gameVersion(Instance instance) {
+                  if (instance == null || instance.versionId == null) return "";
+                  String id = git.artdeell.mojo.tasks.mojson.MoJsonExtras.normalizeVersionId(instance.versionId);
+                  if (id.startsWith("fabric-loader-") || id.startsWith("quilt-loader-")) {
+                      String[] parts = id.split("-", 4);
+                      if (parts.length == 4) return parts[3];
+                  }
+                  if (id.startsWith("neoforge-")) {
+                      String[] parts = id.substring(9).split("\\.");
+                      if (parts.length > 1) return "1." + parts[0] + (parts[1].equals("0") ? "" : "." + parts[1]);
+                  }
+                  return id.split("-")[0];
+              }
+          }
+          JAVA
+          cat > app_mojo/src/main/java/net/redskulls/ModStoreFragment.java <<'JAVA'
+          package net.redskulls;
+
+          import android.content.Context;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.LayoutInflater;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          import androidx.fragment.app.Fragment;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.util.ArrayList;
+          import java.util.HashSet;
+          import java.util.List;
+          import java.util.Set;
+
+          import git.artdeell.mojo.Tools;
+          import git.artdeell.mojo.instances.Instance;
+          import git.artdeell.mojo.instances.Instances;
+
+          /** Installs mods, resource packs and shaders into the selected profile */
+          public class ModStoreFragment extends Fragment {
+              public static final String TAG = "RsModStore";
+              private static final String API = "https://api.modrinth.com/v2/";
+
+              private String type = "mod", loader = "fabric";
+              private int page = 0, total = 0;
+              private Instance instance;
+              private EditText version, query;
+              private LinearLayout list;
+              private TextView status;
+              private Button[] tabs;
+
+              @Override
+              public View onCreateView(LayoutInflater inflater, ViewGroup parent, Bundle saved) {
+                  Context c = requireContext();
+                  instance = Instances.loadSelectedInstance();
+                  if (instance != null && instance.versionId != null) {
+                      if (instance.versionId.contains("neoforge")) loader = "neoforge";
+                      else if (instance.versionId.contains("forge")) loader = "forge";
+                      else if (instance.versionId.contains("quilt")) loader = "quilt";
+                  }
+
+                  LinearLayout root = new LinearLayout(c);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(RsUi.DARK);
+                  root.setPadding(RsUi.dp(c, 10), RsUi.dp(c, 6), RsUi.dp(c, 10), RsUi.dp(c, 6));
+
+                  LinearLayout tabRow = RsUi.row(c);
+                  String[] names = {"Mods", "Resource Packs", "Shaders"};
+                  String[] types = {"mod", "resourcepack", "shader"};
+                  tabs = new Button[3];
+                  for (int i = 0; i < 3; i++) {
+                      String t = types[i];
+                      tabs[i] = RsUi.button(c, names[i], t.equals(type));
+                      tabs[i].setOnClickListener(v -> {
+                          type = t;
+                          for (int j = 0; j < 3; j++) tabs[j].setBackground(RsUi.box(c, types[j].equals(type) ? RsUi.RED : RsUi.CARD));
+                          search(0);
+                      });
+                      tabRow.addView(tabs[i], new LinearLayout.LayoutParams(0, -2, 1));
+                  }
+                  root.addView(tabRow);
+
+                  LinearLayout searchRow = RsUi.row(c);
+                  query = field(c, "Search...");
+                  version = field(c, "Version");
+                  version.setText(RsUi.gameVersion(instance));
+                  searchRow.addView(query, new LinearLayout.LayoutParams(0, -2, 3));
+                  searchRow.addView(version, new LinearLayout.LayoutParams(0, -2, 1));
+                  Button go = RsUi.button(c, "Search", true);
+                  go.setOnClickListener(v -> search(0));
+                  searchRow.addView(go, RsUi.wrap(c));
+                  root.addView(searchRow);
+
+                  LinearLayout tools = RsUi.row(c);
+                  Button loaderButton = RsUi.button(c, "Loader: " + loader, false);
+                  loaderButton.setOnClickListener(v -> {
+                      String[] all = {"fabric", "forge", "neoforge", "quilt"};
+                      int next = 0;
+                      for (int i = 0; i < all.length; i++) if (all[i].equals(loader)) next = (i + 1) % all.length;
+                      loader = all[next];
+                      loaderButton.setText("Loader: " + loader);
+                      search(0);
+                  });
+                  Button boost = RsUi.button(c, "FPS Boost", false);
+                  boost.setOnClickListener(v -> {
+                      type = "mod";
+                      install("sodium");
+                      install("lithium");
+                      install("ferrite-core");
+                  });
+                  Button folder = RsUi.button(c, "Open folder", false);
+                  folder.setOnClickListener(v -> {
+                      File dir = folder();
+                      if (dir != null && (dir.isDirectory() || dir.mkdirs())) Tools.openPath(c, dir, false);
+                  });
+                  status = RsUi.text(c, "", 12, RsUi.GREY);
+                  tools.addView(loaderButton, RsUi.wrap(c));
+                  tools.addView(boost, RsUi.wrap(c));
+                  tools.addView(folder, RsUi.wrap(c));
+                  tools.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+                  root.addView(tools);
+
+                  ScrollView scroll = new ScrollView(c);
+                  list = new LinearLayout(c);
+                  list.setOrientation(LinearLayout.VERTICAL);
+                  scroll.addView(list);
+                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+                  LinearLayout pages = RsUi.row(c);
+                  Button previous = RsUi.button(c, "Previous", false);
+                  previous.setOnClickListener(v -> {
+                      if (page > 0) search(page - 1);
+                  });
+                  Button next = RsUi.button(c, "Next", true);
+                  next.setOnClickListener(v -> {
+                      if ((page + 1) * 10 < total) search(page + 1);
+                  });
+                  pages.addView(previous, RsUi.wrap(c));
+                  pages.addView(next, RsUi.wrap(c));
+                  root.addView(pages);
+
+                  search(0);
+                  return root;
+              }
+
+              private EditText field(Context c, String hint) {
+                  EditText e = new EditText(c);
+                  e.setHint(hint);
+                  e.setSingleLine(true);
+                  e.setTextSize(14);
+                  e.setTextColor(Color.WHITE);
+                  e.setHintTextColor(RsUi.GREY);
+                  return e;
+              }
+
+              private File folder() {
+                  if (instance == null) return null;
+                  String name = type.equals("mod") ? "mods" : type.equals("shader") ? "shaderpacks" : "resourcepacks";
+                  return new File(instance.getGameDirectory(), name);
+              }
+
+              private void ui(Runnable action) {
+                  if (getActivity() == null) return;
+                  getActivity().runOnUiThread(() -> {
+                      if (isAdded()) action.run();
+                  });
+              }
+
+              private static HttpURLConnection open(String address) throws IOException {
+                  HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+                  c.setRequestProperty("User-Agent", "RedSkullLauncher/1.1");
+                  c.setConnectTimeout(15000);
+                  c.setReadTimeout(30000);
+                  return c;
+              }
+
+              private static String get(String address) throws IOException {
+                  try (java.util.Scanner s = new java.util.Scanner(open(address).getInputStream(), "UTF-8").useDelimiter("\\A")) {
+                      return s.hasNext() ? s.next() : "";
+                  }
+              }
+
+              private void search(int wanted) {
+                  String v = version.getText().toString().trim();
+                  String q = query.getText().toString().trim();
+                  String t = type, l = loader;
+                  status.setText("Loading...");
+                  new Thread(() -> {
+                      try {
+                          String facets = "[[\"project_type:" + t + "\"]"
+                                  + (v.isEmpty() ? "" : ",[\"versions:" + v + "\"]")
+                                  + (t.equals("mod") ? ",[\"categories:" + l + "\"]" : "") + "]";
+                          JSONObject result = new JSONObject(get(API + "search?limit=10&offset=" + (wanted * 10)
+                                  + "&query=" + Uri.encode(q) + "&facets=" + Uri.encode(facets)));
+                          JSONArray hits = result.getJSONArray("hits");
+                          List<JSONObject> items = new ArrayList<>();
+                          for (int i = 0; i < hits.length(); i++) items.add(hits.getJSONObject(i));
+                          int count = result.getInt("total_hits");
+                          ui(() -> show(items, wanted, count, t));
+                      } catch (Exception e) {
+                          ui(() -> status.setText("Search failed: " + e.getMessage()));
+                      }
+                  }).start();
+              }
+
+              private void show(List<JSONObject> items, int shown, int count, String shownType) {
+                  if (!shownType.equals(type)) return;
+                  Context c = requireContext();
+                  page = shown;
+                  total = count;
+                  list.removeAllViews();
+                  status.setText(count == 0 ? "Nothing found" : "Page " + (page + 1) + " of " + ((count + 9) / 10));
+                  for (JSONObject item : items) {
+                      LinearLayout card = RsUi.row(c);
+                      card.setBackground(RsUi.box(c, RsUi.CARD));
+                      card.setPadding(RsUi.dp(c, 10), RsUi.dp(c, 8), RsUi.dp(c, 10), RsUi.dp(c, 8));
+                      ImageView icon = new ImageView(c);
+                      card.addView(icon, new LinearLayout.LayoutParams(RsUi.dp(c, 44), RsUi.dp(c, 44)));
+                      LinearLayout words = new LinearLayout(c);
+                      words.setOrientation(LinearLayout.VERTICAL);
+                      words.setPadding(RsUi.dp(c, 10), 0, RsUi.dp(c, 10), 0);
+                      words.addView(RsUi.text(c, item.optString("title"), 15, Color.WHITE));
+                      words.addView(RsUi.text(c, item.optString("description"), 12, RsUi.GREY));
+                      card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+                      Button install = RsUi.button(c, "Install", true);
+                      String id = item.optString("project_id");
+                      install.setOnClickListener(v -> install(id));
+                      card.addView(install, RsUi.wrap(c));
+                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+                      p.setMargins(0, RsUi.dp(c, 3), 0, RsUi.dp(c, 3));
+                      list.addView(card, p);
+                      loadIcon(icon, item.optString("icon_url"));
+                  }
+              }
+
+              private void loadIcon(ImageView view, String address) {
+                  if (!address.startsWith("https://")) return;
+                  new Thread(() -> {
+                      try (InputStream in = open(address).getInputStream()) {
+                          Bitmap bitmap = BitmapFactory.decodeStream(in);
+                          ui(() -> view.setImageBitmap(bitmap));
+                      } catch (Exception ignored) {
+                      }
+                  }).start();
+              }
+
+              private void install(String project) {
+                  if (instance == null) {
+                      Toast.makeText(requireContext(), "Select or create a profile first", Toast.LENGTH_LONG).show();
+                      return;
+                  }
+                  File dir = folder();
+                  String v = version.getText().toString().trim();
+                  String l = loader;
+                  boolean mod = type.equals("mod");
+                  status.setText("Installing...");
+                  new Thread(() -> {
+                      try {
+                          String name = download(project, dir, v, mod ? l : null, new HashSet<>());
+                          ui(() -> status.setText("Installed: " + name));
+                      } catch (Exception e) {
+                          ui(() -> status.setText("Install failed: " + e.getMessage()));
+                      }
+                  }).start();
+              }
+
+              /** Downloads a project and, for mods, the mods it requires */
+              private static String download(String project, File dir, String game, String mods, Set<String> done) throws Exception {
+                  if (!done.add(project)) return "";
+                  String address = API + "project/" + project + "/version?";
+                  if (!game.isEmpty()) address += "game_versions=" + Uri.encode("[\"" + game + "\"]");
+                  if (mods != null) address += "&loaders=" + Uri.encode("[\"" + mods + "\"]");
+                  JSONArray versions = new JSONArray(get(address));
+                  if (versions.length() == 0) throw new IOException("No file for this version");
+                  JSONObject latest = versions.getJSONObject(0);
+                  JSONArray files = latest.getJSONArray("files");
+                  JSONObject file = files.getJSONObject(0);
+                  for (int i = 0; i < files.length(); i++) {
+                      if (files.getJSONObject(i).getBoolean("primary")) file = files.getJSONObject(i);
+                  }
+                  String name = new File(file.getString("filename")).getName();
+                  if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create folder");
+                  File part = new File(dir, name + ".part");
+                  try (InputStream in = open(file.getString("url")).getInputStream();
+                       OutputStream out = new FileOutputStream(part)) {
+                      byte[] buffer = new byte[65536];
+                      for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                  }
+                  if (!part.renameTo(new File(dir, name))) throw new IOException("Cannot save file");
+                  JSONArray needed = latest.optJSONArray("dependencies");
+                  if (mods != null && needed != null) {
+                      for (int i = 0; i < needed.length(); i++) {
+                          JSONObject d = needed.getJSONObject(i);
+                          if ("required".equals(d.optString("dependency_type")) && !d.isNull("project_id")) {
+                              download(d.getString("project_id"), dir, game, mods, done);
+                          }
+                      }
+                  }
+                  return name;
+              }
+          }
+          JAVA
+          cat > app_mojo/src/main/java/net/redskulls/SkinFragment.java <<'JAVA'
+          package net.redskulls;
+
+          import android.content.Context;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.Matrix;
+          import android.graphics.Paint;
+          import android.graphics.Rect;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.LayoutInflater;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.Button;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
+          import androidx.fragment.app.Fragment;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.util.zip.ZipEntry;
+          import java.util.zip.ZipFile;
+
+          import git.artdeell.mojo.Tools;
+          import git.artdeell.mojo.instances.Instance;
+          import git.artdeell.mojo.instances.Instances;
+
+          /** Skin and cape picker. The skin is applied in game with a small resource pack */
+          public class SkinFragment extends Fragment {
+              public static final String TAG = "RsSkins";
+              private static final String PACK = "RedSkullSkin";
+              private static final String[] PLAYERS = {"steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri"};
+
+              private ImageView preview;
+              private TextView status;
+              private boolean back = false;
+
+              private final ActivityResultLauncher<String> skinPicker =
+                      registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> pick(uri, false));
+              private final ActivityResultLauncher<String> capePicker =
+                      registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> pick(uri, true));
+
+              @Override
+              public View onCreateView(LayoutInflater inflater, ViewGroup parent, Bundle saved) {
+                  Context c = requireContext();
+                  LinearLayout root = RsUi.row(c);
+                  root.setBackgroundColor(RsUi.DARK);
+                  root.setPadding(RsUi.dp(c, 10), RsUi.dp(c, 8), RsUi.dp(c, 10), RsUi.dp(c, 8));
+
+                  LinearLayout left = new LinearLayout(c);
+                  left.setOrientation(LinearLayout.VERTICAL);
+                  left.setBackground(RsUi.box(c, RsUi.CARD));
+                  left.setPadding(RsUi.dp(c, 8), RsUi.dp(c, 8), RsUi.dp(c, 8), RsUi.dp(c, 8));
+                  preview = new ImageView(c);
+                  left.addView(preview, new LinearLayout.LayoutParams(-1, 0, 1));
+                  Button turn = RsUi.button(c, "Front / Back", false);
+                  turn.setOnClickListener(v -> {
+                      back = !back;
+                      draw();
+                  });
+                  left.addView(turn);
+                  root.addView(left, new LinearLayout.LayoutParams(0, -1, 2));
+
+                  LinearLayout right = new LinearLayout(c);
+                  right.setOrientation(LinearLayout.VERTICAL);
+                  right.setPadding(RsUi.dp(c, 10), 0, 0, 0);
+                  right.addView(RsUi.text(c, "Skins & Capes", 20, Color.WHITE));
+                  Button skin = RsUi.button(c, "+ Upload skin", true);
+                  skin.setOnClickListener(v -> skinPicker.launch("image/png"));
+                  right.addView(skin, new LinearLayout.LayoutParams(-1, -2));
+                  Button cape = RsUi.button(c, "+ Upload cape (preview)", false);
+                  cape.setOnClickListener(v -> capePicker.launch("image/png"));
+                  right.addView(cape, new LinearLayout.LayoutParams(-1, -2));
+                  Button reset = RsUi.button(c, "Reset to Steve", false);
+                  reset.setOnClickListener(v -> reset());
+                  right.addView(reset, new LinearLayout.LayoutParams(-1, -2));
+                  status = RsUi.text(c, "Skin works in game with offline accounts. Cape is shown here only.", 12, RsUi.GREY);
+                  right.addView(status);
+                  root.addView(right, new LinearLayout.LayoutParams(0, -1, 3));
+
+                  draw();
+                  return root;
+              }
+
+              private static File saved(boolean cape) {
+                  return new File(Tools.DIR_GAME_HOME, cape ? "rs_cape.png" : "rs_skin.png");
+              }
+
+              private void pick(Uri uri, boolean cape) {
+                  if (uri == null) return;
+                  try (InputStream in = requireContext().getContentResolver().openInputStream(uri)) {
+                      Bitmap bitmap = BitmapFactory.decodeStream(in);
+                      boolean good = bitmap != null && bitmap.getWidth() == 64
+                              && (bitmap.getHeight() == 32 || (!cape && bitmap.getHeight() == 64));
+                      if (!good) {
+                          status.setText(cape ? "Cape must be a 64x32 PNG" : "Skin must be a 64x64 or 64x32 PNG");
+                          return;
+                      }
+                      save(bitmap, saved(cape));
+                      if (cape) status.setText("Cape saved (preview only)");
+                      else apply(bitmap);
+                      draw();
+                  } catch (Exception e) {
+                      status.setText("Upload failed: " + e.getMessage());
+                  }
+              }
+
+              private static void save(Bitmap bitmap, File target) throws IOException {
+                  File parent = target.getParentFile();
+                  if (parent != null && !parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create folder");
+                  try (OutputStream out = new FileOutputStream(target)) {
+                      bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+                  }
+              }
+
+              private static File gameJar(Instance instance) {
+                  if (instance == null) return null;
+                  String id = RsUi.gameVersion(instance);
+                  File jar = new File(Tools.DIR_HOME_VERSION + "/" + id + "/" + id + ".jar");
+                  return jar.isFile() ? jar : null;
+              }
+
+              private void apply(Bitmap skin) throws Exception {
+                  Instance instance = Instances.loadSelectedInstance();
+                  if (instance == null) {
+                      status.setText("Skin saved. Select a profile, then upload again to use it in game.");
+                      return;
+                  }
+                  File game = instance.getGameDirectory();
+                  File pack = new File(game, "resourcepacks/" + PACK);
+                  File textures = new File(pack, "assets/minecraft/textures/entity");
+                  for (String name : PLAYERS) {
+                      save(skin, new File(textures, "player/wide/" + name + ".png"));
+                      save(skin, new File(textures, "player/slim/" + name + ".png"));
+                  }
+                  save(skin, new File(textures, "steve.png"));
+                  save(skin, new File(textures, "alex.png"));
+
+                  // Use the exact pack format of the installed game
+                  JSONObject info = new JSONObject().put("description", "Red Skull skin");
+                  int major = 0, format = 0;
+                  File jar = gameJar(instance);
+                  if (jar != null) {
+                      try (ZipFile zip = new ZipFile(jar)) {
+                          ZipEntry entry = zip.getEntry("version.json");
+                          if (entry != null) {
+                              try (java.util.Scanner s = new java.util.Scanner(zip.getInputStream(entry), "UTF-8").useDelimiter("\\A")) {
+                                  JSONObject versions = new JSONObject(s.next()).optJSONObject("pack_version");
+                                  if (versions != null) {
+                                      major = versions.optInt("resource_major", 0);
+                                      format = versions.optInt("resource", 0);
+                                  }
+                              }
+                          }
+                      }
+                  }
+                  if (major > 0) {
+                      info.put("min_format", major).put("max_format", major);
+                  } else if (format > 0) {
+                      info.put("pack_format", format);
+                  } else {
+                      info.put("pack_format", 15).put("supported_formats", new JSONArray().put(1).put(999));
+                  }
+                  try (OutputStream out = new FileOutputStream(new File(pack, "pack.mcmeta"))) {
+                      out.write(new JSONObject().put("pack", info).toString().getBytes("UTF-8"));
+                  }
+                  setEnabled(game, true);
+                  status.setText("Skin saved for this profile. Restart the game to see it.");
+              }
+
+              /** Adds or removes the pack in options.txt, leaving every other setting alone */
+              private static void setEnabled(File game, boolean enabled) throws IOException {
+                  File file = new File(game, "options.txt");
+                  String text = file.isFile() ? Tools.read(file.getAbsolutePath()) : "";
+                  String entry = "\"file/" + PACK + "\"";
+                  StringBuilder out = new StringBuilder();
+                  boolean found = false;
+                  for (String line : text.split("\n")) {
+                      if (line.startsWith("resourcePacks:[")) {
+                          found = true;
+                          line = line.replace("," + entry, "").replace(entry + ",", "").replace(entry, "");
+                          if (enabled) {
+                              int end = line.lastIndexOf(']');
+                              boolean empty = line.substring(0, end).endsWith("[");
+                              line = line.substring(0, end) + (empty ? "" : ",") + entry + "]";
+                          }
+                      }
+                      if (!line.isEmpty()) out.append(line).append('\n');
+                  }
+                  if (!found && enabled) out.append("resourcePacks:[\"vanilla\",").append(entry).append("]\n");
+                  if (!game.isDirectory() && !game.mkdirs()) throw new IOException("Cannot create folder");
+                  try (OutputStream stream = new FileOutputStream(file)) {
+                      stream.write(out.toString().getBytes("UTF-8"));
+                  }
+              }
+
+              private void reset() {
+                  saved(false).delete();
+                  saved(true).delete();
+                  try {
+                      Instance instance = Instances.loadSelectedInstance();
+                      if (instance != null) {
+                          setEnabled(instance.getGameDirectory(), false);
+                          delete(new File(instance.getGameDirectory(), "resourcepacks/" + PACK));
+                      }
+                      status.setText("Back to Steve");
+                  } catch (Exception e) {
+                      status.setText("Reset failed: " + e.getMessage());
+                  }
+                  draw();
+              }
+
+              private static void delete(File file) {
+                  File[] children = file.listFiles();
+                  if (children != null) for (File child : children) delete(child);
+                  file.delete();
+              }
+
+              /** The uploaded skin, or else Steve read from the installed game */
+              private Bitmap currentSkin() {
+                  if (saved(false).isFile()) return BitmapFactory.decodeFile(saved(false).getAbsolutePath());
+                  File jar = gameJar(Instances.loadSelectedInstance());
+                  if (jar == null) return null;
+                  try (ZipFile zip = new ZipFile(jar)) {
+                      ZipEntry entry = zip.getEntry("assets/minecraft/textures/entity/player/wide/steve.png");
+                      if (entry == null) entry = zip.getEntry("assets/minecraft/textures/entity/steve.png");
+                      if (entry == null) return null;
+                      try (InputStream in = zip.getInputStream(entry)) {
+                          return BitmapFactory.decodeStream(in);
+                      }
+                  } catch (IOException e) {
+                      return null;
+                  }
+              }
+
+              private void draw() {
+                  Bitmap skin = currentSkin();
+                  if (skin == null) {
+                      preview.setImageResource(git.artdeell.mojo.R.drawable.rs_skull);
+                      status.setText("Steve appears here after Minecraft is installed, or upload a skin.");
+                      return;
+                  }
+                  Bitmap out = Bitmap.createBitmap(160, 320, Bitmap.Config.ARGB_8888);
+                  Canvas canvas = new Canvas(out);
+                  boolean tall = skin.getHeight() == 64;
+                  int shift = back ? 1 : 0;
+                  // head, body
+                  part(canvas, skin, 8 + 16 * shift, 8, 8, 8, 4, 0, false);
+                  part(canvas, skin, 40 + 16 * shift, 8, 8, 8, 4, 0, false);
+                  part(canvas, skin, 20 + 12 * shift, 20, 8, 12, 4, 8, false);
+                  // arms
+                  int rightArm = 44 + 8 * shift, leftArm = 36 + 8 * shift;
+                  part(canvas, skin, rightArm, 20, 4, 12, back ? 12 : 0, 8, false);
+                  if (tall) part(canvas, skin, leftArm, 52, 4, 12, back ? 0 : 12, 8, false);
+                  else part(canvas, skin, rightArm, 20, 4, 12, back ? 0 : 12, 8, true);
+                  // legs
+                  int rightLeg = 4 + 8 * shift, leftLeg = 20 + 8 * shift;
+                  part(canvas, skin, rightLeg, 20, 4, 12, back ? 8 : 4, 20, false);
+                  if (tall) part(canvas, skin, leftLeg, 52, 4, 12, back ? 4 : 8, 20, false);
+                  else part(canvas, skin, rightLeg, 20, 4, 12, back ? 4 : 8, 20, true);
+                  if (back && saved(true).isFile()) {
+                      Bitmap cape = BitmapFactory.decodeFile(saved(true).getAbsolutePath());
+                      if (cape != null) part(canvas, cape, 1, 1, 10, 16, 3, 8, false);
+                  }
+                  preview.setImageBitmap(out);
+              }
+
+              private static void part(Canvas canvas, Bitmap source, int sx, int sy, int w, int h, int x, int y, boolean flip) {
+                  Bitmap piece = Bitmap.createBitmap(source, sx, sy, w, h);
+                  if (flip) {
+                      Matrix m = new Matrix();
+                      m.preScale(-1, 1);
+                      piece = Bitmap.createBitmap(piece, 0, 0, w, h, m, false);
+                  }
+                  Paint paint = new Paint();
+                  paint.setFilterBitmap(false);
+                  canvas.drawBitmap(piece, null, new Rect(x * 10, y * 10, (x + w) * 10, (y + h) * 10), paint);
+              }
+          }
+          JAVA
+          python3 - <<'PY'
+          import pathlib
+          main = pathlib.Path("app_mojo/src/main")
+          res = main / "res"
+
+          def sub(path, old, new):
+              t = path.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (path, old))
+              path.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          (res / "drawable/rs_ic_shirt.xml").write_text(
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" '
+              'android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">'
+              '<path android:fillColor="#FFFFFF" android:pathData="M8,3L2,7L4,11L7,10L7,21L17,21L17,10L20,11L22,7L16,3L14,5L10,5Z"/>'
+              '</vector>', encoding="utf-8")
+
+          # Side bar, visible on every screen
+          items = [("rs_nav_home", "ic_px_home", "Home"), ("rs_nav_mods", "ic_px_search", "Mods Install"),
+                   ("rs_nav_skins", "rs_ic_shirt", "Skins"), ("rs_nav_settings", "ic_px_sliders", "Settings"),
+                   ("rs_nav_logs", "ic_px_sharelog", "Share logs")]
+          buttons = "".join(
+              '<ImageButton android:id="@+id/%s" android:layout_width="match_parent" android:layout_height="0dp" '
+              'android:layout_weight="1" android:background="?attr/selectableItemBackground" android:padding="10dp" '
+              'android:scaleType="fitCenter" android:src="@drawable/%s" android:contentDescription="%s"/>\n' % i for i in items)
+          rail = ('<LinearLayout android:id="@+id/rs_rail" android:layout_width="48dp" android:layout_height="0dp" '
+                  'android:orientation="vertical" android:background="#12070A" '
+                  'app:layout_constraintStart_toStartOf="parent" '
+                  'app:layout_constraintTop_toBottomOf="@+id/account_spinner" '
+                  'app:layout_constraintBottom_toTopOf="@+id/progress_layout">\n' + buttons + '</LinearLayout>\n\n    ')
+
+          layouts = list(res.glob("layout*/activity_mojo_ui.xml"))
+          if not layouts:
+              raise SystemExit("activity_mojo_ui.xml not found")
+          for f in layouts:
+              sub(f, "<androidx.fragment.app.FragmentContainerView", rail + "<androidx.fragment.app.FragmentContainerView")
+              text = f.read_text(encoding="utf-8")
+              start = text.index("<androidx.fragment.app.FragmentContainerView")
+              end = text.index("/>", start)
+              tag = text[start:end].replace('android:layout_width="match_parent"',
+                  'android:layout_width="0dp"\n        app:layout_constraintStart_toEndOf="@+id/rs_rail"\n'
+                  '        app:layout_constraintEnd_toEndOf="parent"')
+              if "rs_rail" not in tag:
+                  raise SystemExit("Fragment container width not found in %s" % f)
+              f.write_text(text[:start] + tag + text[end:], encoding="utf-8")
+
+          activity = main / "java/git/artdeell/mojo/LauncherActivity.java"
+          sub(activity, "mSettingsButton.setOnClickListener(mSettingButtonListener);",
+              """mSettingsButton.setOnClickListener(mSettingButtonListener);
+                  findViewById(R.id.rs_nav_home).setOnClickListener(v -> rsOpen(null, null));
+                  findViewById(R.id.rs_nav_mods).setOnClickListener(v -> rsOpen(
+                          net.redskulls.ModStoreFragment.class, net.redskulls.ModStoreFragment.TAG));
+                  findViewById(R.id.rs_nav_skins).setOnClickListener(v -> rsOpen(
+                          net.redskulls.SkinFragment.class, net.redskulls.SkinFragment.TAG));
+                  findViewById(R.id.rs_nav_settings).setOnClickListener(v -> rsOpen(
+                          LauncherPreferenceFragment.class, SETTING_FRAGMENT_TAG));
+                  findViewById(R.id.rs_nav_logs).setOnClickListener(v -> Tools.shareLog(this));""")
+          sub(activity, "    /** Custom implementation to feel more natural when a backstack isn't present */",
+              """    private void rsOpen(Class<? extends Fragment> screen, String tag) {
+                  if(getSupportFragmentManager().isStateSaved()) return;
+                  Tools.backToMainMenu(this);
+                  if(screen != null) Tools.swapFragment(this, screen, tag, null);
+              }
+
+              /** Custom implementation to feel more natural when a backstack isn't present */""")
+          print("Side bar added")
           PY
 
       - name: Set Discord Invite
