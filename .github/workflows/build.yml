@@ -599,7 +599,7 @@ jobs:
                           continue
                       print("Official step:\n" + text)
                       run = step.get("run", "")
-                      if run and "${{" not in run and "gradlew" not in run and "gradle " not in run:
+                      if run and "$" "{{" not in run and "gradlew" not in run and "gradle " not in run:
                           subprocess.run(["bash", "-ec", run], check=True, cwd=step.get("working-directory", "."))
                           done += 1
           libs = list(pathlib.Path("app_mojo/libs").glob("*.aar"))
