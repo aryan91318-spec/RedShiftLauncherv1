@@ -1810,18 +1810,19 @@ jobs:
 
           # 3. FPS: applied once, you can change these settings afterwards
           sub(java / "prefs/LauncherPreferences.java", 'PREF_SCALE_FACTOR = DEFAULT_PREF.getInt(',
-              """if(!DEFAULT_PREF.getBoolean("rsFpsScale", false))
-                      DEFAULT_PREF.edit().putInt("resolutionRatio", 60).putBoolean("rsFpsScale", true).apply();
+              """if(!DEFAULT_PREF.getBoolean("rsFps75", false))
+                      DEFAULT_PREF.edit().putInt("resolutionRatio", 75).putBoolean("rsFps75", true).apply();
                   PREF_SCALE_FACTOR = DEFAULT_PREF.getInt(""")
           sub(java / "utils/jre/GameRunner.java", "GameOptionsUtils.fixOptions(isLtw);",
-              """File rsDone = new File(gamedir, ".rs_fps");
+              """File rsDone = new File(gamedir, ".rs_fps2");
                   if(!rsDone.exists()) {
                       try {
                           MCOptionUtils.load(gamedir.getAbsolutePath());
-                          String[][] fast = {{"renderDistance", "5"}, {"simulationDistance", "5"}, {"graphicsMode", "0"},
+                          String[][] fast = {{"renderDistance", "4"}, {"simulationDistance", "5"}, {"graphicsMode", "0"},
                                   {"graphicsPreset", "\\"fast\\""}, {"particles", "2"}, {"renderClouds", "\\"false\\""},
                                   {"entityShadows", "false"}, {"enableVsync", "false"}, {"maxFps", "260"},
-                                  {"mipmapLevels", "0"}, {"biomeBlendRadius", "0"}};
+                                  {"mipmapLevels", "0"}, {"biomeBlendRadius", "0"},
+                                  {"entityDistanceScaling", "0.5"}};
                           for(String[] o : fast) MCOptionUtils.set(o[0], o[1]);
                           MCOptionUtils.save();
                           if(!rsDone.createNewFile()) Log.w("RedSkulls", "FPS marker not created");
