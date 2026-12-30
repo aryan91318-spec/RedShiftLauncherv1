@@ -47,9 +47,9 @@ jobs:
               alpha, rgb = h[:-6], h[-6:]
               r, g, b = (int(rgb[i:i+2], 16) / 255 for i in (0, 2, 4))
               hue, light, sat = colorsys.rgb_to_hls(r, g, b)
-              if max(r, g, b) - min(r, g, b) > 0.2:      # accent colour -> red
+              if max(r, g, b) - min(r, g, b) > 0.2:
                   r, g, b = colorsys.hls_to_rgb(0.0, min(light, 0.5), max(sat, 0.75))
-              elif light < 0.45:                          # dark background -> near black
+              elif light < 0.45:
                   r, g, b = (c * 0.3 for c in (r, g, b))
               return "#" + alpha + "".join(f"{round(c * 255):02X}" for c in (r, g, b))
 
@@ -77,10 +77,20 @@ jobs:
           chmod +x gradlew
           ./gradlew :app_mojo:assembleDebug --no-daemon --stacktrace
 
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          find . -type f -path "*/build/outputs/*.apk" -exec cp -v {} out/ \;
+          if ! ls out/*.apk >/dev/null 2>&1; then
+            echo "No APK in build/outputs. All APK files found:"
+            find . -type f -name "*.apk"
+            exit 1
+          fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: RED-NOVA-Launcher
-          path: app_mojo/build/outputs/apk/debug/*.apk
+          path: out/*.apk
           if-no-files-found: error
           retention-days: 14
