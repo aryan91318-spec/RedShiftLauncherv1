@@ -15,11 +15,15 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      - name: Checkout My Repository
+        uses: actions/checkout@v7
+
       - name: Checkout MojoLauncher Source
         uses: actions/checkout@v7
         with:
           repository: MojoLauncher/MojoLauncher
           ref: v3_openjdk
+          path: launcher
           submodules: recursive
 
       - name: Setup Java 21
@@ -33,6 +37,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Apply Black-Red Theme
+        working-directory: launcher
         run: |
           python3 - <<'PY'
           import colorsys, pathlib, re
@@ -47,9 +52,9 @@ jobs:
               alpha, rgb = h[:-6], h[-6:]
               r, g, b = (int(rgb[i:i+2], 16) / 255 for i in (0, 2, 4))
               hue, light, sat = colorsys.rgb_to_hls(r, g, b)
-              if max(r, g, b) - min(r, g, b) > 0.2:
+              if max(r, g, b) - min(r, g, b) > 0.2:      # accent colour -> red
                   r, g, b = colorsys.hls_to_rgb(0.0, min(light, 0.5), max(sat, 0.75))
-              elif light < 0.45:
+              elif light < 0.45:                          # dark background -> near black
                   r, g, b = (c * 0.3 for c in (r, g, b))
               return "#" + alpha + "".join(f"{round(c * 255):02X}" for c in (r, g, b))
 
@@ -72,25 +77,64 @@ jobs:
               print("::warning::app_name not found, app name is unchanged")
           PY
 
+      - name: Apply My Logo
+        working-directory: launcher
+        run: |
+          pip install pillow
+          python3 - <<'PY'
+          import pathlib, re
+          from PIL import Image
+
+          src = pathlib.Path("../branding/logo.jpg")
+          if not src.exists():
+              raise SystemExit("Upload your logo to branding/logo.jpg in your repo")
+          img = Image.open(src).convert("RGBA")
+          main = pathlib.Path("app_mojo/src/main")
+          manifest = (main / "AndroidManifest.xml").read_text(encoding="utf-8")
+          icons = {n for _, n in re.findall(r'android:(?:icon|roundIcon|logo|banner)="@(mipmap|drawable)/(\w+)"', manifest)}
+          if not icons:
+              raise SystemExit("App icon name not found in AndroidManifest.xml")
+
+          targets = {}
+          for f in pathlib.Path("app_mojo/src").glob("*/res/*/*"):
+              name = f.name.split(".")[0]
+              kind = f.parent.name.split("-")[0]
+              branded = re.search(r"mojo|logo", name, re.I) and f.suffix in (".png", ".webp", ".xml")
+              if kind in ("mipmap", "drawable") and (name in icons or branded):
+                  if f.suffix == ".xml" and not re.search(r"<(vector|adaptive-icon|bitmap|layer-list)\b", f.read_text(encoding="utf-8")):
+                      continue
+                  targets[(f.parent.parent, kind, name)] = True
+                  print("Replacing", f)
+                  f.unlink()
+
+          for res, kind, name in targets:
+              out = res / (kind + "-xxxhdpi")
+              out.mkdir(exist_ok=True)
+              img.resize((192, 192), Image.LANCZOS).save(out / (name + ".png"))
+
+          asset = main / "assets" / "mojo.png"
+          if asset.exists():
+              img.resize((512, 512), Image.LANCZOS).save(asset)
+          print("Logo applied to", len(targets), "resources")
+          PY
+
       - name: Build APK
+        working-directory: launcher
         run: |
           chmod +x gradlew
           ./gradlew :app_mojo:assembleDebug --no-daemon --stacktrace
 
       - name: Collect APK
+        working-directory: launcher
         run: |
           mkdir -p out
           find . -type f -path "*/build/outputs/*.apk" -exec cp -v {} out/ \;
-          if ! ls out/*.apk >/dev/null 2>&1; then
-            echo "No APK in build/outputs. All APK files found:"
-            find . -type f -name "*.apk"
-            exit 1
-          fi
+          ls out/*.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: RED-NOVA-Launcher
-          path: out/*.apk
+          path: launcher/out/*.apk
           if-no-files-found: error
           retention-days: 14
