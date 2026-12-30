@@ -148,6 +148,7 @@ jobs:
           for p in (glow, mirror(glow)):
               d.polygon(pts(p), fill=(255, 196, 120, 255))
           img = img.resize((512, 512), Image.LANCZOS)
+          img = Image.open("../logo.png").convert("RGBA")
 
           main = pathlib.Path("app_mojo/src/main")
           manifest = (main / "AndroidManifest.xml").read_text(encoding="utf-8")
@@ -1108,6 +1109,178 @@ jobs:
 
               /** Custom implementation to feel more natural when a backstack isn't present */""")
           print("Side bar added")
+          PY
+
+      - name: Dragon Logo 3D Skin Landscape
+        working-directory: launcher
+        run: |
+          cat > app_mojo/src/main/java/net/redskulls/Skin3DView.java <<'JAVA'
+          package net.redskulls;
+
+          import android.content.Context;
+          import android.graphics.*;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import java.util.*;
+
+          public class Skin3DView extends View {
+              private Bitmap skin, cape;
+              private float yaw = 25, pitch = -8, lastX, lastY;
+              private boolean touching;
+              private final Paint paint = new Paint();
+              private final Matrix matrix = new Matrix();
+
+              public Skin3DView(Context c) { super(c); }
+
+              void set(Bitmap s, Bitmap c) { skin = s; cape = c; invalidate(); }
+
+              void flip() { yaw += 180; invalidate(); }
+
+              @Override
+              public boolean onTouchEvent(MotionEvent e) {
+                  int a = e.getActionMasked();
+                  if (a == MotionEvent.ACTION_MOVE) {
+                      yaw += (e.getX() - lastX) * 0.6f;
+                      pitch = Math.max(-35, Math.min(35, pitch - (e.getY() - lastY) * 0.3f));
+                  }
+                  lastX = e.getX();
+                  lastY = e.getY();
+                  touching = a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL;
+                  getParent().requestDisallowInterceptTouchEvent(touching);
+                  invalidate();
+                  return true;
+              }
+
+              private float[] turn(float x, float y, float z) {
+                  double a = Math.toRadians(yaw), b = Math.toRadians(pitch);
+                  double x1 = x * Math.cos(a) + z * Math.sin(a), z1 = z * Math.cos(a) - x * Math.sin(a);
+                  return new float[]{(float) x1, (float) (y * Math.cos(b) - z1 * Math.sin(b)),
+                          (float) (y * Math.sin(b) + z1 * Math.cos(b))};
+              }
+
+              // box: x, y, z, width, height, depth, u, v, inflate, isCape
+              @Override
+              protected void onDraw(Canvas canvas) {
+                  if (skin == null) return;
+                  boolean tall = skin.getHeight() == 64;
+                  List<float[][]> parts = new ArrayList<>();
+                  add(parts, -4, -16, -4, 8, 8, 8, 0, 0, 32, 0);
+                  add(parts, -4, -8, -2, 8, 12, 4, 16, 16, tall ? 16 : -1, 32);
+                  add(parts, -8, -8, -2, 4, 12, 4, 40, 16, tall ? 40 : -1, 32);
+                  add(parts, 4, -8, -2, 4, 12, 4, tall ? 32 : 40, tall ? 48 : 16, tall ? 48 : -1, 48);
+                  add(parts, -4, 4, -2, 4, 12, 4, 0, 16, tall ? 0 : -1, 32);
+                  add(parts, 0, 4, -2, 4, 12, 4, tall ? 16 : 0, tall ? 48 : 16, tall ? 0 : -1, 48);
+                  if (cape != null) parts.add(new float[][]{{-5, -8, -3.2f, 10, 16, 1, 0, 0, 0, 1}});
+                  Collections.sort(parts, (p, q) -> Float.compare(depth(p[0]), depth(q[0])));
+                  float scale = Math.min(getWidth() / 22f, getHeight() / 38f);
+                  for (float[][] part : parts) for (float[] box : part) drawBox(canvas, box, scale);
+                  if (!touching) {
+                      yaw += 0.6f;
+                      postInvalidateOnAnimation();
+                  }
+              }
+
+              private void add(List<float[][]> parts, float x, float y, float z, int w, int h, int d,
+                               int u, int v, int ou, int ov) {
+                  float[] base = {x, y, z, w, h, d, u, v, 0, 0};
+                  if (ou < 0) parts.add(new float[][]{base});
+                  else parts.add(new float[][]{base, {x, y, z, w, h, d, ou, ov, 0.3f, 0}});
+              }
+
+              private float depth(float[] b) {
+                  return turn(b[0] + b[3] / 2, b[1] + b[4] / 2, b[2] + b[5] / 2)[2];
+              }
+
+              private void drawBox(Canvas canvas, float[] b, float scale) {
+                  int w = (int) b[3], h = (int) b[4], d = (int) b[5], u = (int) b[6], v = (int) b[7];
+                  float i = b[8];
+                  float x0 = b[0] - i, y0 = b[1] - i, z0 = b[2] - i;
+                  float x1 = b[0] + w + i, y1 = b[1] + h + i, z1 = b[2] + d + i;
+                  float W = x1 - x0, H = y1 - y0, D = z1 - z0;
+                  boolean isCape = b[9] > 0;
+                  Bitmap tex = isCape ? cape : skin;
+                  face(canvas, tex, u + d, v + d, w, h, x0, y0, z1, W, 0, 0, 0, H, 0, scale);
+                  face(canvas, tex, isCape ? u + d : u + d + w + d, v + d, w, h, x1, y0, z0, -W, 0, 0, 0, H, 0, scale);
+                  face(canvas, tex, u, v + d, d, h, x0, y0, z0, 0, 0, D, 0, H, 0, scale);
+                  face(canvas, tex, u + d + w, v + d, d, h, x1, y0, z1, 0, 0, -D, 0, H, 0, scale);
+                  face(canvas, tex, u + d, v, w, d, x0, y0, z0, W, 0, 0, 0, 0, D, scale);
+                  face(canvas, tex, u + d + w, v, w, d, x0, y1, z1, W, 0, 0, 0, 0, -D, scale);
+              }
+
+              private void face(Canvas canvas, Bitmap tex, int sx, int sy, int sw, int sh, float x, float y, float z,
+                                float ux, float uy, float uz, float vx, float vy, float vz, float scale) {
+                  float[] o = turn(x, y, z), a = turn(x + ux, y + uy, z + uz), c = turn(x + vx, y + vy, z + vz);
+                  float cross = (a[0] - o[0]) * (c[1] - o[1]) - (a[1] - o[1]) * (c[0] - o[0]);
+                  if (cross <= 0) return;
+                  float mx = getWidth() / 2f, my = getHeight() / 2f;
+                  float[] from = {0, 0, sw, 0, 0, sh};
+                  float[] to = {mx + o[0] * scale, my + o[1] * scale, mx + a[0] * scale, my + a[1] * scale,
+                          mx + c[0] * scale, my + c[1] * scale};
+                  matrix.setPolyToPoly(from, 0, to, 0, 3);
+                  canvas.save();
+                  canvas.concat(matrix);
+                  canvas.drawBitmap(tex, new Rect(sx, sy, sx + sw, sy + sh), new Rect(0, 0, sw, sh), paint);
+                  canvas.restore();
+              }
+          }
+          JAVA
+          python3 - <<'PY'
+          import pathlib
+          main = pathlib.Path("app_mojo/src/main")
+          def sub(f, old, new):
+              t = f.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit("Not found in %s: %s" % (f, old))
+              f.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          f = main / "java/net/redskulls/SkinFragment.java"
+          sub(f, "private ImageView preview;", "private Skin3DView preview;")
+          sub(f, "preview = new ImageView(c);", "preview = new Skin3DView(c);")
+          sub(f, "back = !back;\n            draw();", "preview.flip();")
+          t = f.read_text(encoding="utf-8")
+          t = t[:t.index("    /** The uploaded skin, or else")] + t[t.index("    /** The uploaded skin, or else"):t.index("    private void draw() {")]
+          t += """    private void draw() {
+                  Bitmap skin = currentSkin();
+                  if (skin == null) skin = simpleSteve();
+                  Bitmap cape = saved(true).isFile() ? BitmapFactory.decodeFile(saved(true).getAbsolutePath()) : null;
+                  preview.set(skin, cape);
+              }
+
+              /** Stand-in shown until the game is installed */
+              private static Bitmap simpleSteve() {
+                  Bitmap b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+                  Canvas c = new Canvas(b);
+                  fill(c, 0, 0, 32, 16, 0xFFB58668);
+                  fill(c, 8, 0, 16, 8, 0xFF3B2412);
+                  fill(c, 0, 8, 32, 10, 0xFF3B2412);
+                  fill(c, 9, 12, 11, 13, 0xFF4A3A9C);
+                  fill(c, 13, 12, 15, 13, 0xFF4A3A9C);
+                  fill(c, 10, 14, 14, 15, 0xFF5A3322);
+                  fill(c, 16, 16, 40, 32, 0xFF00A8A8);
+                  for (int[] p : new int[][]{{40, 16}, {32, 48}}) {
+                      fill(c, p[0], p[1], p[0] + 16, p[1] + 16, 0xFFB58668);
+                      fill(c, p[0], p[1], p[0] + 16, p[1] + 8, 0xFF00A8A8);
+                  }
+                  fill(c, 0, 16, 16, 32, 0xFF3A2F8F);
+                  fill(c, 16, 48, 32, 64, 0xFF3A2F8F);
+                  return b;
+              }
+
+              private static void fill(Canvas c, int l, int t, int r, int b, int color) {
+                  Paint p = new Paint();
+                  p.setColor(color);
+                  c.drawRect(l, t, r, b, p);
+              }
+          }
+          """
+          f.write_text(t, encoding="utf-8")
+
+          ui = main / "java/net/redskulls/RsUi.java"
+          sub(ui, "g.setColor(color);", "g.setOrientation(GradientDrawable.Orientation.TL_BR);\n        g.setColors(new int[]{color, color == RED ? 0xFF8E0812 : 0xFF12090B});")
+          sub(ui, "g.setCornerRadius(dp(c, 10));", "g.setCornerRadius(dp(c, 16));")
+
+          sub(main / "AndroidManifest.xml", 'android:name=".LauncherActivity"',
+              'android:name=".LauncherActivity"\n            android:screenOrientation="sensorLandscape"')
           PY
 
       - name: Set Discord Invite
