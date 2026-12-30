@@ -676,7 +676,9 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :app_mojo:assembleFullDebug :app_mojo:assembleFullRelease --no-daemon --stacktrace 2>&1 | tee ../build-log.txt
+          # Run separately: both variants share one download folder
+          ./gradlew :app_mojo:assembleFullDebug --no-daemon --stacktrace 2>&1 | tee ../build-log.txt
+          ./gradlew :app_mojo:assembleFullRelease --no-daemon --stacktrace 2>&1 | tee -a ../build-log.txt
 
       - name: Show Build Error
         if: failure()
