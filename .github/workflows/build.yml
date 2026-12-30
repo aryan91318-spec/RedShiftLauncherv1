@@ -1053,6 +1053,12 @@ jobs:
               '<path android:fillColor="#FFFFFF" android:pathData="M8,3L2,7L4,11L7,10L7,21L17,21L17,10L20,11L22,7L16,3L14,5L10,5Z"/>'
               '</vector>', encoding="utf-8")
 
+          (res / "drawable/ic_px_search.xml").write_text(
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" '
+              'android:height="24dp" android:viewportWidth="16" android:viewportHeight="16">'
+              '<path android:fillColor="#FFFFFF" android:pathData="M4,1h5v2h-5z M4,10h5v2h-5z M1,4h2v5h-2z M10,4h2v5h-2z M3,3h1v1h-1z M9,3h1v1h-1z M3,9h1v1h-1z M9,9h1v1h-1z M10,10h2v2h-2z M12,12h2v2h-2z M13,13h2v2h-2z"/>'
+              '</vector>', encoding="utf-8")
+
           # Side bar, visible on every screen
           items = [("rs_nav_home", "ic_px_home", "Home"), ("rs_nav_mods", "ic_px_search", "Mods Install"),
                    ("rs_nav_skins", "rs_ic_shirt", "Skins"), ("rs_nav_settings", "ic_px_sliders", "Settings"),
