@@ -1604,7 +1604,7 @@ jobs:
           sub(res / "drawable/rs_card.xml", "#1A0E11", "#CC1A0E11")
 
           view = ('<ImageView android:id="@+id/rs_light" android:layout_width="0dp" android:layout_height="0dp" '
-                  'android:background="@drawable/rs_light" android:src="@drawable/rs_skull" android:imageAlpha="56" '
+                  'android:background="@drawable/rs_light" android:src="@drawable/rs_skull" '
                   'android:padding="24dp" android:scaleType="fitCenter" android:contentDescription="@null" '
                   'app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" '
                   'app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"/>\n    ')
@@ -1622,6 +1622,7 @@ jobs:
                   breathe.setRepeatMode(android.view.animation.Animation.REVERSE);
                   breathe.setRepeatCount(android.view.animation.Animation.INFINITE);
                   view.findViewById(R.id.rs_light).startAnimation(breathe);
+          ((android.widget.ImageView) view.findViewById(R.id.rs_light)).setImageAlpha(56);
                   View header = view.findViewById(R.id.rs_header);""")
           PY
           python3 fx.py && rm fx.py
